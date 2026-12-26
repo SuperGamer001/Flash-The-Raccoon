@@ -9,5 +9,7 @@ contextBridge.exposeInMainWorld('ftr', {
   save: (rel, data) => ipcRenderer.invoke('ftr:save', rel, data),
   list: (dir) => ipcRenderer.invoke('ftr:list', dir),
   quit: () => ipcRenderer.send('ftr:quit'),
-  fullscreen: () => ipcRenderer.send('ftr:fullscreen'),
+  /** Pass true or false to change it. Resolves to whether the window fills the screen now. */
+  fullscreen: (on) => ipcRenderer.invoke('ftr:fullscreen', on),
+  onFullscreen: (fn) => ipcRenderer.on('ftr:fullscreen', (_e, on) => fn(on)),
 });

@@ -3,7 +3,8 @@
 
 import { flatten, pointInPolygon } from '../physics/geometry.js';
 import { pieceOutline } from '../game/level.js';
-import { REGISTRY, voltPositions, prop } from '../game/entities.js';
+import { REGISTRY, voltPositions, prop, roleOf } from '../game/entities.js';
+import '../game/wilds.js';
 import { DECOR } from '../render/sprites.js';
 
 /** Ready-made pieces. Points are relative to the click; y = 0 is the walking surface. */
@@ -22,13 +23,13 @@ export const SHAPES = {
 };
 
 /** Things that belong on the ground, and how far above it their anchor sits. */
-const GROUND = { capsule: 0, checkpoint: 0, goal: 0, sign: 0, spring: 0, booster: 0, fan: 0, board: 0, board_end: 0, breakable: 0, laser: 0, spikes: 0, skitter: 20, urchin: 20, turret: 20, warden: 0, tempest: 0, lancer: 20, lightning: 0 };
+const GROUND = { capsule: 0, checkpoint: 0, goal: 0, sign: 0, spring: 0, booster: 0, fan: 0, board: 0, board_end: 0, breakable: 0, laser: 0, spikes: 0, skitter: 20, urchin: 20, turret: 20, warden: 0, tempest: 0, lodestar: 0, lancer: 20, lightning: 0, geyser: 0, mud: 0, boar: 20, quillback: 20, toad: 20, shellback: 20, snapper: 20, mole: 20, tusker: 0, gravelmaw: 0 };
 export function groundOffset(kind, o) {
   if (kind === 'loops') return 0;
   if (kind === 'start') return 32;
   if (kind === 'decor') return o.type === 'thruster' ? null : 0;
-  if (kind !== 'entities' || (o.type === 'spikes' && prop(o, 'side') !== 'up') || (o.type === 'turret' && prop(o, 'mount') === 'ceiling') || (o.type === 'spring' && prop(o, 'angle') !== 0)) return null;
-  return GROUND[o.type] ?? null;
+  if (kind !== 'entities' || (roleOf(o.type) === 'spikes' && prop(o, 'side') !== 'up') || prop(o, 'mount') === 'ceiling' || (roleOf(o.type) === 'spring' && prop(o, 'angle') !== 0)) return null;
+  return GROUND[roleOf(o.type)] ?? null;
 }
 
 export function freshId(level, prefix) { const used = new Set([...level.terrain, ...level.loops, ...level.rails].map((o) => o.id)); let n = 1; while (used.has(prefix + n)) n++; return prefix + n; }
@@ -52,21 +53,33 @@ export function boundsOf(kind, o, inst) {
   if (kind === 'loops') return { x0: o.x - o.r, y0: o.y - o.r * 2, x1: o.x + o.r, y1: o.y };
   if (kind === 'start') return { x0: o.x - 14, y0: o.y - 32, x1: o.x + 14, y1: o.y + 32 };
   if (kind === 'zones') return { x0: o.x - 4, y0: -1e6, x1: o.x + 4, y1: 1e6 };
-  if (kind === 'decor') { const d = DECOR[o.type] ?? { w: 20, h: 20 }, y0 = o.type === 'thruster' ? o.y : o.y - d.h; return { x0: o.x - d.w / 2, y0, x1: o.x + d.w / 2, y1: y0 + d.h }; }
+  if (kind === 'decor') { const d = DECOR[o.type] ?? { w: 20, h: 20 }, y0 = o.type === 'thruster' || o.up ? o.y : o.y - d.h; return { x0: o.x - d.w / 2, y0, x1: o.x + d.w / 2, y1: y0 + d.h }; }
   const p = (k) => prop(o, k), def = REGISTRY[o.type]?.def ?? { w: 20, h: 20 }, box = (w, up, down) => ({ x0: o.x - w / 2, y0: o.y - up, x1: o.x + w / 2, y1: o.y + down });
-  switch (o.type) {
+  switch (roleOf(o.type)) {
+    case 'water': case 'mud': return box(p('width'), o.type === 'mud' ? 6 : 0, o.type === 'mud' ? 12 : p('height'));
+    case 'geyser': return box(p('width'), 26, 12);
+    case 'vine': return box(34, 6, p('length') + 20);
+    case 'leaf': case 'lilypad': return box(p('width'), 8, 20);
+    case 'snapper': return box(50, 40, 22);
+    case 'pike': return box(60, 30, 20);
+    case 'mole': return box(50, 24, 22);
+    case 'boulder': return box(56, 28, 28);
     case 'volts': return around(voltPositions(o), 11);
     case 'fan': return box(p('width'), 24, 8);
     case 'goo': return box(p('width'), 0, p('height'));
     case 'switch': return box(12, p('h') / 2, p('h') / 2);
+    case 'flip': return box(34, p('height') / 2, p('height') / 2);
+    case 'mace': return box(40, 20, 20);
+    case 'colorblock': return box(p('width'), 0, p('height'));
     case 'laser': { const a = (p('angle') * Math.PI) / 180, l = p('length'); return around([[o.x, o.y], [o.x + Math.sin(a) * l, o.y - Math.cos(a) * l]], 10); }
     case 'platform': case 'crumble': case 'phase': return box(p('width'), 3, 20);
     case 'meteor': case 'tide': return box(44, 22, 22);
     case 'gust': return box(p('width'), p('height') / 2, p('height') / 2);
     case 'lightning': return box(p('width'), 150, 0);
-    case 'warden': case 'tempest': return box(120, 120, 0);
+    case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': return box(120, 120, 0);
   }
   if (inst) { const b = inst.box; return { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }; }
+  const up = { strider: 84, nest: 34, mushroom: 46 }[o.type]; if (up || GROUND[roleOf(o.type)] === 0) return box(def.w + (up ? 14 : 0), up ?? def.h, 5); // stands on its anchor
   return box(def.w, def.h / 2, def.h / 2);
 }
 
@@ -103,6 +116,7 @@ export function mirror(kind, o, cx) {
   if (kind !== 'entities') return;
   const props = REGISTRY[o.type]?.def.props ?? {};
   if (o.type === 'volts') { if (prop(o, 'shape') === 'line') { const a = 180 - prop(o, 'angle'); o.angle = a > 180 ? a - 360 : a; } } else if (props.angle && prop(o, 'angle')) o.angle = -prop(o, 'angle');
+  if (o.type === 'pike') o.range = -prop(o, 'range');
   if (props.dir) o.dir = -prop(o, 'dir');
   if (props.side) o.side = { left: 'right', right: 'left' }[prop(o, 'side')] ?? prop(o, 'side');
   if (props.right) [o.right, o.left] = [prop(o, 'left'), prop(o, 'right')];

@@ -13,6 +13,7 @@ export const STATE_INFO = {
   wall_slide: 'Sliding down a wall', wall_jump: 'Kicking off a wall', grind: 'Grinding a rail', grind_crouch: 'Crouched on a rail',
   board_ride: 'Hoverboard, cruising', board_crouch: 'Hoverboard, crouched', board_climb: 'Hoverboard, uphill', board_descend: 'Hoverboard, downhill',
   board_jump: 'Hoverboard, airborne', board_flip: 'Hoverboard trick', board_spin: 'Hoverboard attack', board_grind: 'Hoverboard on a rail',
+  swim: 'Swimming', tread: 'Treading water', swing: 'Swinging on a vine', dangle: 'Hanging from a dandelion', ride: 'Riding a strider',
   hurt: 'Knocked back', dead: 'Knocked out', get_up: 'Recovering', victory: 'Reached the goal',
 };
 

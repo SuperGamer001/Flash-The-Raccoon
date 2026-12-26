@@ -6,7 +6,8 @@ import { RATE } from './synth.js';
 /** Sound of an effect that does not name its own. */
 const FX = {
   jump: 'jump', land: 'land', volt: 'volt', pop: 'pop', shieldbreak: 'shieldbreak', spring: 'spring', explode: 'explode', bigexplode: 'bigexplode', zap: 'zap', aim: 'aim', quake: 'quake',
-  crumble: 'crumble', smash: 'smash', rock: 'rock', checkpoint: 'checkpoint', charge: 'charge', slash: 'slash', strike: 'strike', blast: 'cannon', bump: 'bumper', clang: 'clang', heal: 'heal', boardlost: 'boardlost',
+  crumble: 'crumble', smash: 'smash', rock: 'rock', checkpoint: 'checkpoint', charge: 'charge', slash: 'slash', strike: 'strike', blast: 'cannon', bump: 'bumper', clang: 'clang', heal: 'heal', boardlost: 'boardlost', hoop: 'hoop', flip: 'flip', warp: 'warp', toggle: 'toggle',
+  hoof: 'hoof', flap: 'flap', steedlost: 'squawk',
 };
 const LADDER = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]; // volts picked up in a row climb a scale
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -119,7 +120,7 @@ export class Audio {
     if (Math.abs(c - (this.c ?? -1)) > 0.004) { this.c = c; this.tone.frequency.setTargetAtTime(20000 * (1 - c) ** 1.5, t, 0.3); this.wowDepth.gain.setTargetAtTime(c * 38, t, 0.3); }
     this.loop('grind', p.mode === 'grind' ? 0.45 + Math.abs(p.gsp) / 40 : 0, 0.75 + Math.abs(p.gsp) / 34);
     this.loop('wind', alive ? clamp((sp - 8) / 16, 0, 1.2) : 0, 0.7 + sp / 30);
-    this.loop('board', p.board ? 0.8 : 0, 0.8 + sp / 28);
+    this.loop('board', p.board && !p.steed ? 0.8 : 0, 0.8 + sp / 28);
     this.loop('updraft', p.updraft > 0 ? 1 : 0, 0.9 + sp / 40);
     this.loop('tide', tide ? clamp(1.3 - (p.x - tide.wall) / 900, 0.15, 1.2) : 0);
     this.loop('rain', rain);

@@ -19,6 +19,7 @@ export class Body {
     this.x = 0; this.y = 0;
     this.vx = 0; this.vy = 0;
     this.gsp = 0;
+    this.mir = 1;             // -1 while the sums are done in the mirrored world, see Player.mirror
     this.angle = 0;           // surface angle, 0 = flat, positive = downhill to the right
     this.grounded = false;
     this.layer = 1;           // bit 1 = path A, bit 2 = path B
@@ -35,6 +36,7 @@ export class Body {
     this.landSpeed = 0;
     this.lastSafe = { x: 0, y: 0 };
     this.unstuckCount = 0;
+    this.scrapes = false;     // sinking slowly: slanted undersides are felt as well
   }
 
   // ---- loops -------------------------------------------------------------
@@ -45,7 +47,7 @@ export class Body {
 
   updateLoops() {
     for (const g of this.loops) {
-      const dx = this.x - g.x, dy = this.y - g.y;
+      const dx = this.x - g.x, dy = this.y * this.mir - g.y;
       const lim = g.r + 70;
       if (dx > lim || dx < -lim || dy > lim || dy < -lim) this.loopState.set(g, dx < 0 ? 'R' : 'L');
       else if (dx * dx + dy * dy < g.r * g.r && dy < -g.r * 0.25) this.loopState.set(g, dx > 0 ? 'R' : 'L');
@@ -175,7 +177,7 @@ export class Body {
       this.airWalls();
       // floors are tested even while rising: a fast flat jump can meet an uphill slope
       if (this.airFloor(sy)) return;
-      if (this.vy < 0 && this.airCeiling()) return;
+      if (this.vy < 0) { if (this.airCeiling()) return; } else if (this.scrapes && this.vx) this.airUnderside();
     }
   }
 
@@ -251,6 +253,14 @@ export class Body {
     }
     this.vy = 0;
     return false;
+  }
+
+  /** Sinking slowly against the slanted underside of a floating rock: slide down along it instead of into it. */
+  airUnderside() {
+    for (const o of [0, this.wr - 3, 3 - this.wr]) {
+      const h = this.col.raycast(this.x + o, this.y, 0, -1, this.hr, this, { solidOnly: true, filter: (g) => g.ny >= 0.5 });
+      if (h && this.vx * h.seg.nx + this.vy * h.seg.ny < 0) { this.y += this.hr - h.t; this.vx *= 0.9; }
+    }
   }
 
   // ---- safety net ----------------------------------------------------------

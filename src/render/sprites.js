@@ -4,6 +4,7 @@
 import { PixelBuffer, C, mix, bayer } from '../core/pixels.js';
 import { plotText } from '../core/font.js';
 import { Rng, hash2, TAU, clamp } from '../core/math.js';
+import { wildSprites, WILD_DECOR, paintWildDecor } from './wild-sprites.js';
 
 const INK = '#0b0818';
 const IRON = ['#15102a', '#2a2347', '#473e74', '#7269ab', '#b3add9'];
@@ -11,6 +12,7 @@ const STEEL = ['#232a3a', '#465368', '#7c8ca1', '#b9c7d6', '#f1f7fb'];
 const RED = ['#5a0a18', '#b3182a', '#ff3b3b', '#ff9a7a', '#fff0d8'];
 const GOLD = ['#6b3a08', '#c97a12', '#ffc52e', '#ffe98a', '#fffbe0'];
 const CYAN = ['#083a55', '#0e7fa6', '#22d3ee', '#9af4ff', '#ffffff'];
+const AMBER = ['#5a2a04', '#b35f0a', '#ffa92e', '#ffdc7a', '#fffbe0'];
 const VIO = ['#1a0630', '#4a1580', '#9a2fe0', '#e07bff', '#ffe0ff'];
 
 const make = (w, h, fn) => { const b = new PixelBuffer(w, h); fn(b); return b; };
@@ -149,10 +151,54 @@ export function buildSprites() {
     b.poly([[c - 12, 104], [c, 122], [c + 12, 104], [c, 98]], GOLD[2]).poly([[c, 98], [c + 12, 104], [c, 122]], GOLD[1]).outline(INK);
   });
   S.tempestEye = [make(30, 30, (b) => { b.ball(15, 15, 12, 12, ['#6a3a00', '#ffb52e', '#ffe98a', '#ffffff'], 0, 0).ellipse(15, 15, 3, 9, '#1a0c02').rect(10, 9, 3, 3, '#fff'); })];
+  // a ring seen from the side; it throws upward here and the renderer turns it. [far half, near half]
+  S.hoop = [0, 1].map((near) => frames(4, 76, 40, (b, i) => {
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 76; x++) {
+      const u = (x - 37.5) / 34, v = (y - 19.5) / 12, d = Math.hypot(u, v); if ((v >= 0) !== !!near || d > 1.06 || d < 0.74) continue;
+      const a = Math.atan2(v, u), lamp = Math.floor((a + Math.PI) / (TAU / 16)); b.px(x, y, d > 0.98 ? CYAN[1] : d < 0.8 ? CYAN[0] : (lamp + i) % 4 === 0 ? '#ffffff' : (lamp + i) % 4 === 1 ? GOLD[3] : near ? CYAN[3] : CYAN[2]);
+    }
+    b.outline(INK);
+  }));
+  // a gate that faces right
+  S.portal = [CYAN, AMBER].map((P) => frames(6, 56, 108, (b, i) => {
+    for (let y = 0; y < 108; y++) for (let x = 0; x < 56; x++) {
+      const u = (x - 27.5) / 22, v = (y - 53.5) / 48, d = Math.hypot(u, v); if (d > 1.08) continue;
+      const a = Math.atan2(v, u), swirl = Math.sin(a * 3 + d * 9 - (i / 6) * TAU);
+      b.px(x, y, d > 1 ? STEEL[1] : d > 0.9 ? (Math.floor((a + 4) * 6 + i) % 3 ? STEEL[3] : P[3]) : d > 0.84 ? P[4] : swirl > 0.55 ? P[3] : swirl > -0.2 ? P[2] : swirl > -0.7 ? P[1] : P[0]);
+    }
+    for (const y of [2, 100]) b.rect(17, y, 22, 7, STEEL[1]).rect(17, y, 22, 2, STEEL[4]).rect(25, y + 3, 6, 3, P[2]);
+    b.outline(INK);
+  }));
+  S.flipEnd = [0, 1].map((up) => make(44, 18, (b) => { b.poly([[2, 16], [8, 5], [36, 5], [42, 16]], (x, y) => (y < 7 ? STEEL[4] : x < 14 ? STEEL[2] : STEEL[1])).rect(10, 2, 24, 4, up ? '#b48cff' : '#5af0c0').rect(12, 10, 20, 3, INK).rect(14, 11, 5, 1, STEEL[4]).rect(24, 11, 5, 1, STEEL[4]).outline(INK); }));
+  S.toggle = Object.fromEntries([['cyan', CYAN], ['amber', AMBER]].map(([k, P]) => [k, frames(2, 46, 46, (b, i) => {
+    b.ball(23, 23, 20, 20, STEEL).ellipse(23, 23, 16, 16, INK).ball(23, 23, 14, 14, i ? [P[3], P[4], '#ffffff', '#ffffff'] : P); for (let q = 0; q < 4; q++) { const a = Math.PI / 4 + (q / 4) * TAU; b.rect(22 + Math.cos(a) * 18, 22 + Math.sin(a) * 18, 3, 3, GOLD[2]); }
+    b.rect(12, 16, 22, 14, INK).rect(13, 17, 20, 12, i ? '#ffffff' : P[4]).rect(15, 19, 7, 8, P[2]).rect(24, 19, 7, 8, P[2]).outline(INK); // a picture of the blocks it turns on
+  })]));
+  S.mace = [make(48, 48, (b) => { for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU, c = Math.cos(a), s = Math.sin(a); b.poly([[24 + c * 13 - s * 4, 24 + s * 13 + c * 4], [24 + c * 22, 24 + s * 22], [24 + c * 13 + s * 4, 24 + s * 13 - c * 4]], c + s < 0 ? STEEL[4] : STEEL[2]); } b.ball(24, 24, 15, 15, IRON).rect(11, 23, 26, 2, RED[2]).ball(24, 24, 5, 5, RED).outline(INK); })];
+  S.pivot = [make(24, 24, (b) => { b.ball(12, 12, 10, 10, STEEL).ball(12, 12, 4, 4, GOLD).outline(INK); })];
+  // a horseshoe magnet with an eye in the bend; hangs with the poles down
+  S.magnet = frames(4, 58, 58, (b, i) => {
+    const on = i > 1, k = i % 2;
+    for (let y = 0; y < 44; y++) for (let x = 0; x < 58; x++) { const u = x - 28.5, v = y - 24.5, d = v < 0 ? Math.hypot(u, v) : Math.abs(u); if (d > 21 || d < 9.5 || y > 41) continue; const tip = y > 33, l = d > 19 ? 1 : u < -12 ? 3 : 2; b.px(x, y, tip ? STEEL[l + 1] : RED[l]); }
+    b.rect(8, 33, 11, 1, INK).rect(38, 33, 11, 1, INK).ball(28.5, 21, 11, 11, IRON).ellipse(28.5, 21, 7, 7, '#f3e8ff'); eye(b, 30, 21, 3);
+    b.poly([[4, 18], [8, 12], [8, 24]], IRON[3]).poly([[53, 18], [49, 12], [49, 24]], IRON[2]).outline(INK);
+    if (on) for (let q = 0; q < 3; q++) for (const [x0, s] of [[13, 1], [43, -1]]) b.line(x0 + s * q * 5, 45 + ((q + k) % 2) * 5, x0 + s * (q * 5 + 5), 45 + ((q + k + 1) % 2) * 5, q % 2 ? '#ffffff' : CYAN[3], 2);
+  });
+  // a compass the size of a house: four needles around a turning ring, poles in red and blue
+  S.lodestar = frames(4, 200, 180, (b, i) => {
+    const c = 100, m = 90, f = [0, 2, 4, 2][i];
+    for (const [a, l, w, P] of [[0, 84, 15, RED], [Math.PI, 84, 15, CYAN], [Math.PI / 2, 92, 13, IRON], [-Math.PI / 2, 92, 13, IRON]]) { // up, down, right, left
+      const s = Math.sin(a), k = -Math.cos(a), P2 = (q, o) => [c + s * q + k * o, m + k * q - s * o]; b.poly([P2(24, -w), P2(l - f, 0), P2(24, 0)], P[3]).poly([P2(24, w), P2(l - f, 0), P2(24, 0)], P[1]); }
+    for (let q = 0; q < 4; q++) { const a = Math.PI / 4 + (q / 4) * TAU, s = Math.sin(a), k = -Math.cos(a); b.poly([[c + s * 34 + k * 8, m + k * 34 - s * 8], [c + s * (58 + f), m + k * (58 + f)], [c + s * 34 - k * 8, m + k * 34 + s * 8]], q % 2 ? GOLD[1] : GOLD[2]); }
+    b.ball(c, m, 41, 41, ['#101426', '#232c4c', '#3f4f80', '#7488c0', '#d0dcff']).ring(c, m, 30, 35, INK);
+    for (let q = 0; q < 24; q++) { const a = ((q + i / 4) / 24) * TAU; b.rect(c - 1 + Math.cos(a) * 32.5, m - 1 + Math.sin(a) * 32.5, 2, 2, q % 6 === 0 ? RED[2] : GOLD[3]); }
+    b.ring(c, m, 28, 30, GOLD[2]).ellipse(c, m, 28, 28, '#070a16').ring(c, m, 18, 19, '#232c4c').outline(INK);
+  });
+  S.lodestarEye = [make(34, 34, (b) => { b.ball(17, 17, 14, 14, ['#3a0a5a', '#a02ae0', '#ff7af4', '#ffffff'], 0, 0).poly([[17, 5], [20, 17], [17, 29], [14, 17]], '#1a0428').rect(11, 10, 4, 4, '#fff'); })];
   S.orb = frames(4, 18, 18, (b, i) => { b.ball(9, 9, 6 + (i % 2), 6 + (i % 2), ['#7a0f7a', '#e020d0', '#ff3df0', '#ffd0ff'], -0.3, -0.5); for (let k = 0; k < 4; k++) { const a = (k / 4) * TAU + i * 0.4; b.px(9 + Math.cos(a) * 8, 9 + Math.sin(a) * 8, '#ffb0f4'); } });
   S.bolt = frames(2, 20, 10, (b, i) => { b.rect(2, 3, 15, 4, i ? '#ffb23a' : '#ff7a2a').rect(6, 4, 11, 2, '#fff6c0').outline('#7a1a08'); });
   S.rock = frames(4, 44, 44, (b, i) => { const p = []; for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU + i * (TAU / 36) * 2.25, r = 13 + hash2(k, 5) * 7; p.push([22 + Math.cos(a) * r, 22 + Math.sin(a) * r]); } b.poly(p, (x, y) => { const v = (x + y) / 44; return hash2(x >> 2, y >> 2, i) > 0.9 ? '#ff7a3a' : v < 0.85 ? '#7c6a72' : v < 1.15 ? '#54434e' : '#33262f'; }).outline('#ff5a36'); });
-  return S;
+  return Object.assign(S, wildSprites());
 }
 
 // ---------------------------------------------------------------- scenery
@@ -163,13 +209,14 @@ export const DECOR = {
   tree: { label: 'Tree', w: 64, h: 78 }, lamp: { label: 'Lamp', w: 30, h: 76 }, house: { label: 'Pod house', w: 104, h: 74 }, antenna: { label: 'Antenna', w: 44, h: 110 },
   planter: { label: 'Planter', w: 56, h: 30 }, billboard: { label: 'Billboard', w: 96, h: 84 }, thruster: { label: 'Island engine', w: 64, h: 92 }, crate: { label: 'Crates', w: 64, h: 50 },
   pipe: { label: 'Pipes', w: 90, h: 44 }, wreck: { label: 'Wreckage', w: 110, h: 52 }, crystal: { label: 'Null crystal', w: 60, h: 74 }, arch: { label: 'Arch', w: 150, h: 120 }, column: { label: 'Broken column', w: 44, h: 104 },
-  lantern: { label: 'Paper lantern', w: 44, h: 88 }, turbine: { label: 'Wind turbine', w: 120, h: 190 }, bollard: { label: 'Mooring posts', w: 72, h: 34 }, airship: { label: 'Moored airship', w: 132, h: 118 },
+  lantern: { label: 'Paper lantern', w: 44, h: 88 }, turbine: { label: 'Wind turbine', w: 120, h: 190 }, bollard: { label: 'Mooring posts', w: 72, h: 34 }, airship: { label: 'Moored airship', w: 132, h: 118 }, ...WILD_DECOR,
 };
 
 /** Paint one prop in a theme's colours. Anchor is bottom centre. */
 export function paintDecor(type, th, variant = 0) {
   const d = DECOR[type]; if (!d) return new PixelBuffer(1, 1);
   const { w, h } = d, b = new PixelBuffer(w, h), r = new Rng(variant * 31 + type.length * 7 + 3), c = w / 2, B = th.body, T = th.trim, F = th.foliage, g = th.glow, line = mix(B[0], '#05040c', 0.65), base = h - 1, st = th.capStyle;
+  if (type in WILD_DECOR) return paintWildDecor(b, type, th, r, variant);
   const leaves = [mix(F[0], line, 0.3), F[0], F[1], F[2]];
   const post = (x, y, hh, ww = 4) => b.rect(x, y, ww, hh, B[2]).rect(x, y, 1, hh, B[3]).rect(x + ww - 1, y, 1, hh, B[1]);
   switch (type) {
@@ -186,7 +233,7 @@ export function paintDecor(type, th, variant = 0) {
     }
     case 'antenna': post(c - 2, 18, h - 20, 5); for (let y = 30; y < h - 10; y += 14) b.line(c - 9, y + 12, c + 10, y, B[1]).line(c - 9, y, c + 10, y + 12, B[1]); b.rect(c - 10, base - 5, 22, 6, B[1]).rect(c - 10, base - 5, 22, 1, B[3]).ball(c + 8, 26, 12, 9, [B[0], B[1], B[3], T[1]]).line(c + 8, 26, c + 17, 16, B[3]).line(c, 4, c, 20, B[3]).rect(c - 1, 2, 3, 3, RED[2]); break;
     case 'planter': for (let i = 0; i < 7; i++) { const x = 8 + i * 7, q = r.range(4, 8); if (st === 'crystal') b.poly([[x - 3, h - 12], [x, h - 14 - q * 1.6], [x + 3, h - 12]], F[i % 3]); else if (st !== 'rust' || i % 2) b.ball(x, h - 14, q, q, leaves); if (st === 'grass' && i % 2) b.rect(x - 1, h - 20, 3, 3, i % 4 === 1 ? th.accent : '#ff7aa8'); } b.rect(4, h - 12, w - 8, 11, B[2]).rect(4, h - 12, w - 8, 2, T[1]).rect(4, h - 5, w - 8, 2, g); break;
-    case 'billboard': { post(c - 26, 44, h - 46); post(c + 22, 44, h - 46); b.rect(3, 4, w - 6, 42, B[1]).rect(5, 6, w - 10, 38, st === 'rust' ? '#1a0d12' : mix(g, '#0a1020', 0.8)).rect(3, 4, w - 6, 1, B[3]); const tx = SIGNS[st][variant % 4]; for (let y = 8; y < 44; y += 2) b.rect(6, y, w - 12, 1, mix(b.get(8, y), g, 0.12)); plotText(b, tx, Math.round(c - (tx.length * 6 - 1) / 2), 15, st === 'rust' ? RED[2] : '#ffffff'); b.rect(12, 28, w - 24, 2, g).rect(12, 33, (w - 24) * r.range(0.3, 0.9), 2, th.accent).rect(12, 38, (w - 24) * r.range(0.3, 0.9), 2, g); break; }
+    case 'billboard': { post(c - 26, 44, h - 46); post(c + 22, 44, h - 46); b.rect(3, 4, w - 6, 42, B[1]).rect(5, 6, w - 10, 38, st === 'rust' ? '#1a0d12' : mix(g, '#0a1020', 0.8)).rect(3, 4, w - 6, 1, B[3]); const tx = (SIGNS[st] ?? SIGNS.wood)[variant % 4]; for (let y = 8; y < 44; y += 2) b.rect(6, y, w - 12, 1, mix(b.get(8, y), g, 0.12)); plotText(b, tx, Math.round(c - (tx.length * 6 - 1) / 2), 15, st === 'rust' ? RED[2] : '#ffffff'); b.rect(12, 28, w - 24, 2, g).rect(12, 33, (w - 24) * r.range(0.3, 0.9), 2, th.accent).rect(12, 38, (w - 24) * r.range(0.3, 0.9), 2, g); break; }
     case 'thruster': b.rect(c - 18, 2, 36, 12, B[1]).rect(c - 18, 2, 36, 2, B[3]).poly([[c - 14, 14], [c + 14, 14], [c + 20, 30], [c - 20, 30]], (x) => (x < c - 6 ? B[2] : x > c + 8 ? B[0] : B[1])).rect(c - 20, 28, 40, 3, T[0]); for (let y = 31; y < h; y++) { const t = (y - 31) / (h - 31), ww = 17 * (1 - t * 0.55); for (let x = -ww; x <= ww; x++) { const v = (1 - t) * (1 - Math.abs(x) / (ww + 1)) * 1.5; if (v > bayer(x + 50, y)) b.px(c + x, y, v > 0.95 ? '#ffffff' : v > 0.5 ? mix(g, '#ffffff', 0.35) : g); } } return b;
     case 'crate': for (const [x, y] of [[4, 25], [32, 25], [18, 1]]) if (variant % 3 || y > 1) b.rect(x, y, 26, 24, B[2]).frame(x, y, 26, 24, B[3]).rect(x + 3, y + 3, 20, 18, B[1]).line(x + 3, y + 3, x + 22, y + 20, B[2], 2).rect(x + 9, y + 9, 8, 6, th.accent); break;
     case 'pipe': for (const [y, q] of [[h - 14, 10], [h - 30, 8]]) { b.rect(2, y, w - 4, q, B[2]).rect(2, y + 1, w - 4, 2, B[3]).rect(2, y + q - 2, w - 4, 2, B[1]); for (const x of [12, 44, 76]) b.rect(x, y - 2, 5, q + 4, T[0]).rect(x, y - 2, 1, q + 4, T[1]); } b.rect(24, h - 44, 8, 20, B[1]).rect(22, h - 44, 12, 4, T[0]).rect(60, h - 12, 8, 3, g); break;

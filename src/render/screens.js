@@ -5,7 +5,8 @@ import { VIEW_W, VIEW_H } from '../game/camera.js';
 import { fill, words, menuButtons, toolKey, fullscreenKey, PADS } from '../core/hints.js';
 import { toCanvas } from './renderer.js';
 import { paintChunk, preparePieces } from './terrain.js';
-import { corruptionArc } from '../game/level.js';
+import { clock, gapText } from '../game/save.js';
+import { isWild } from './theme-schema.js';
 
 const SH = '#141030';
 let logo = null, deck = null, mixed = null;
@@ -31,17 +32,18 @@ const NAV = '{OK}: SELECT   {BACK}: BACK';
 export function drawTitle(app, r) {
   const ctx = r.ctx, ui = r.ui, t = r.t; ctx.globalAlpha = 1;
   // the places of the game drift by behind the logo
-  const cyc = ['haven', 'dusk', 'lantern', 'garden', 'dawn', 'windward', 'calm'].filter((k) => app.themes[k]), n = cyc.length, per = 900, i = Math.floor(t / per) % n, j = (i + 1) % n, k = Math.max(0, ((t % per) - per + 160) / 160);
+  const cyc = ['haven', 'dusk', 'lantern', 'garden', 'dawn', 'windward', 'calm', 'foundry', 'aurora', 'meadow', 'foothills'].filter((k) => app.themes[k]), n = cyc.length, per = 900, i = Math.floor(t / per) % n, j = (i + 1) % n, k = Math.max(0, ((t % per) - per + 160) / 160);
   if (t % per === 60) r.background(cyc[j]); // have the next place painted before its turn
-  r.drawBg(ctx, r.background(cyc[i]), t * 1.6, 1500, 1);
-  if (k > 0) { ctx.globalAlpha = k; r.drawBg(ctx, r.background(cyc[j]), t * 1.6, 1500, k); ctx.globalAlpha = 1; }
+  r.drawBg(ctx, r.background(cyc[i]), t * 1.6, null, 1);
+  if (k > 0) { ctx.globalAlpha = k; r.drawBg(ctx, r.background(cyc[j]), t * 1.6, null, k); ctx.globalAlpha = 1; }
   if (!deck) { const lv = { zones: [{ x: 0, theme: 'haven', corruption: 0 }], loops: [], rails: [], terrain: [{ points: [[-2000, 70], [4000, 70], [4000, 700], [-2000, 700]] }] }; deck = cyc.map((n) => { lv.zones[0].theme = n; return toCanvas(paintChunk(lv, preparePieces(lv), app.themes, 0, 0)); }); }
-  const gx = -((t * 9) % 256), ground = blend(deck[i], deck[j], k); for (let x = gx; x < VIEW_W; x += 256) ctx.drawImage(ground, x, VIEW_H - 148);
-  const run = app.animations.animations.sprint; r.drawCell(ctx, app.sheets.right, run.frames[(t >> 1) % run.frames.length], 235 + Math.sin(t * 0.013) * 36, VIEW_H - 78 - 29, {});
+  const fg = r.layer(), gx = -((t * 9) % 256), ground = blend(deck[i], deck[j], k); for (let x = gx; x < VIEW_W; x += 256) fg.drawImage(ground, x, VIEW_H - 148);
+  const run = app.animations.animations.sprint; r.drawCell(fg, app.sheets.right, run.frames[(t >> 1) % run.frames.length], 235 + Math.sin(t * 0.013) * 36, VIEW_H - 78 - 29, {}); r.shine(cyc[i], cyc[j], k);
   if (app.screen !== 'title' && !app.splash) return; // another menu lies on top
   logo ??= buildLogo(); ui.drawImage(logo, Math.round((W - logo.width) / 2) + 4, 26 + Math.round(Math.sin(t * 0.03) * 3));
   text(ui, 'THE RACCOON', W / 2, 122, '#ffffff', { align: 0.5, scale: 3, shadow: SH });
-  const rows = app.items.length; menu(ui, app, 426, rows > 4 ? 170 : 184, rows > 4 ? 20 : 26);
+  const rows = app.items.length; menu(ui, app, 426, rows > 6 ? 162 : 170, rows > 6 ? 20 : 26);
+  if (app.notice && app.t < app.notice.until) { ui.fillStyle = '#141030e0'; ui.fillRect(0, 142, W, 17); text(ui, app.notice.text, W / 2, 147, '#8dffb0', { align: 0.5 }); }
   if (app.devMode) text(ui, `${toolKey(1)} DEV PANEL  ${toolKey(2)} ANIMATIONS  ${toolKey(3)} LEVELS  ${toolKey(4)} SOUND`, W / 2, H - 28, '#ffe81a', { align: 0.5, shadow: SH });
   foot(ui, app, app.input.device === 'keys' ? `{OK}: SELECT   ${fullscreenKey()}: FULLSCREEN   M: MUTE` : '{OK}: SELECT');
 }
@@ -73,46 +75,106 @@ export function drawControls(app, r) {
 }
 
 export function drawOptions(app, r) {
-  const ctx = r.ui, s = app.settings; ctx.fillStyle = '#0b0818d8'; ctx.fillRect(0, 0, W, H); text(ctx, 'OPTIONS', W / 2, 70, '#19f0ff', { align: 0.5, scale: 4, shadow: SH });
-  app.items.forEach(([label], i) => {
-    const y = 140 + i * 30, on = i === app.menu, c = on ? '#ffe81a' : '#ffffff'; app.hit(i, 150, y - 11, 340, 29); if (on) { ctx.fillStyle = '#141030'; ctx.fillRect(150, y - 8, 340, 23); ctx.fillStyle = '#ffe81a'; ctx.fillRect(150, y - 8, 3, 23); ctx.fillRect(487, y - 8, 3, 23); }
+  const ctx = r.ui, s = app.settings, items = app.items; ctx.fillStyle = '#0b0818d8'; ctx.fillRect(0, 0, W, H); text(ctx, 'OPTIONS', W / 2, 42, '#19f0ff', { align: 0.5, scale: 4, shadow: SH });
+  items.forEach(([label, , , , value], i) => {
+    const y = 100 + i * 29, on = i === app.menu, c = on ? '#ffe81a' : '#ffffff'; app.hit(i, 150, y - 11, 340, 29); if (on) { ctx.fillStyle = '#141030'; ctx.fillRect(150, y - 8, 340, 23); ctx.fillStyle = '#ffe81a'; ctx.fillRect(150, y - 8, 3, 23); ctx.fillRect(487, y - 8, 3, 23); }
     if (label === 'BACK') { text(ctx, label, W / 2, y, c, { align: 0.5, shadow: SH }); return; } text(ctx, label, 170, y, c, { shadow: SH });
-    if (i < 2) { const k = ['music', 'sound'][i], v = s[k]; app.hit(i, 318, y - 11, 142, 29, (x) => app.setVolume(k, Math.ceil((x - 330) / 12))); for (let k = 0; k < 10; k++) { ctx.fillStyle = k < v && !s.muted ? (on ? '#ffe81a' : '#22d3ee') : '#2a2347'; ctx.fillRect(330 + k * 12, y - 2, 9, 11); } text(ctx, s.muted ? 'OFF' : v, 478, y, c, { align: 1 }); } else text(ctx, s.glitch ? 'ON' : 'OFF', 478, y, c, { align: 1 });
+    if (typeof value === 'number') { const k = label.toLowerCase(), v = s[k]; app.hit(i, 318, y - 11, 142, 29, (x) => app.setVolume(k, Math.ceil((x - 330) / 12))); for (let k = 0; k < 10; k++) { ctx.fillStyle = k < v && !s.muted ? (on ? '#ffe81a' : '#22d3ee') : '#2a2347'; ctx.fillRect(330 + k * 12, y - 2, 9, 11); } text(ctx, s.muted ? 'OFF' : v, 478, y, c, { align: 1 }); } else text(ctx, value, 478, y, value === 'OFF' && !on ? '#8d85b8' : c, { align: 1 });
   });
+  text(ctx, items[app.menu]?.[5] ?? '', W / 2, 316, '#b3add9', { align: 0.5 });
   foot(ctx, app, 'LEFT AND RIGHT: CHANGE   {BACK}: BACK' + (app.input.device === 'keys' ? '   M: MUTE' : ''));
 }
 
-const clock = (f) => { const s = Math.floor(f / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, pct = (c) => Math.round(100 - c * 100);
+/** Asks before the save is erased, and then asks once more. */
+export function drawReset(app, r) {
+  const ctx = r.ui, last = app.resetStep === 2; ctx.fillStyle = '#0b0818ee'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = last ? '#ff5a5a' : '#ffc52e'; ctx.fillRect(0, 58, W, 2); ctx.fillRect(0, 226, W, 2);
+  text(ctx, last ? 'ARE YOU REALLY SURE?' : 'RESET YOUR SAVED DATA?', W / 2, 80, last ? '#ff7a6a' : '#ffc52e', { align: 0.5, scale: 3, shadow: SH });
+  const n = Object.keys(app.settings.best).length, m = Object.keys(app.settings.times).length, some = (k, w) => `${k} ${w}${k === 1 ? '' : 'S'}`;
+  const lines = last ? ['THIS CANNOT BE UNDONE. YOU START OVER WITH ONLY THE FIRST LEVEL UNLOCKED.', '', `THIS ERASES ${some(n, 'BEATEN LEVEL')} AND ${some(m, 'TIME ATTACK RECORD')}`] : ['THIS ERASES YOUR UNLOCKED LEVELS, RANKS AND SCORES,', 'AND YOUR BEST TIMES IN TIME ATTACK', '', 'YOUR OPTIONS STAY THE WAY THEY ARE'];
+  if (app.world) lines.push('', 'THE LEVEL YOU ARE PLAYING ENDS TOO'); lines.forEach((l, i) => text(ctx, l, W / 2, 122 + i * 15, '#ffffff', { align: 0.5 }));
+  menu(ctx, app, W / 2, 250, 28); text(ctx, last ? '2 / 2' : '1 / 2', W / 2, 312, '#8d85b8', { align: 0.5 }); foot(ctx, app, NAV);
+}
+
+const pct = (c) => Math.round(100 - c * 100);
 const RANK = { S: '#ffe81a', A: '#8dffb0', B: '#19f0ff', C: '#ffc52e', D: '#ff9a7a' };
 
 function padlock(ctx, x, y, c) { ctx.fillStyle = c; ctx.fillRect(x + 4, y, 12, 3); ctx.fillRect(x + 2, y + 2, 4, 10); ctx.fillRect(x + 14, y + 2, 4, 10); ctx.fillRect(x, y + 11, 20, 15); ctx.fillStyle = SH; ctx.fillRect(x + 8, y + 15, 4, 4); ctx.fillRect(x + 9, y + 18, 2, 4); }
 
+/** A place of the game drifting by under a dark veil, with a heading. Returns the canvas for the menu. */
+function page(app, r, theme, title) {
+  const ctx = r.ui; r.ctx.globalAlpha = 1; r.drawBg(r.ctx, r.background(theme), r.t * 1.2, null, 1); ctx.fillStyle = '#0b081866'; ctx.fillRect(0, 0, W, H);
+  text(ctx, title, W / 2, 24, '#19f0ff', { align: 0.5, scale: 3, shadow: SH }); return ctx;
+}
+/** The frame of one card, and the pressable area with it. Returns its left edge, which shakes when the card is locked. */
+function card(app, ctx, i, y, h) {
+  const on = i === app.menu, x = 90 + (on && app.nudge > 0 ? Math.round(Math.sin(app.nudge) * 4) : 0); app.hit(i, 90, y, 460, h);
+  ctx.fillStyle = on ? '#141030f0' : '#141030a8'; ctx.fillRect(x, y, 460, h); ctx.fillStyle = on ? '#ffe81a' : '#352d62'; ctx.fillRect(x, y, on ? 4 : 1, h); ctx.fillRect(x + (on ? 456 : 459), y, on ? 4 : 1, h); return x;
+}
+function backRow(app, ctx, i, y) { const on = i === app.menu; app.hit(i, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); }
+
+const MODES = [['TIME ATTACK', 'PICK A LEVEL YOU HAVE UNLOCKED AND RACE THE CLOCK', '#8dffb0'], ['TAG', 'COMING SOON', '#ffc52e']];
+export function drawChallenge(app, r) {
+  const ctx = page(app, r, 'dusk', 'CHALLENGE MODE');
+  MODES.forEach(([name, line, color], i) => {
+    const on = i === app.menu, y = 84 + i * 92, x = card(app, ctx, i, y, 78), k = r.t >> 3;
+    if (i === 0) { ctx.fillStyle = color; ctx.fillRect(x + 32, y + 17, 6, 5); ctx.beginPath(); ctx.arc(x + 35, y + 42, 20, 0, 7); ctx.fill(); ctx.fillStyle = SH; ctx.beginPath(); ctx.arc(x + 35, y + 42, 16, 0, 7); ctx.fill(); const a = (r.t / 60) * Math.PI * 2 * (on ? 0.5 : 0); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 35, y + 42); ctx.lineTo(x + 35 + Math.sin(a) * 12, y + 42 - Math.cos(a) * 12); ctx.stroke(); }
+    else for (const [dx, c] of [[24, color], [44, '#6d659a']]) { const hop = on && (k + dx) % 4 < 2 ? 3 : 0; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + dx, y + 30 - hop, 7, 0, 7); ctx.fill(); ctx.fillRect(x + dx - 7, y + 39 - hop, 14, 18); }
+    text(ctx, name, x + 76, y + 20, on ? '#ffe81a' : '#ffffff', { scale: 3, shadow: SH }); text(ctx, line, x + 76, y + 53, i ? color : '#b3add9');
+  });
+  backRow(app, ctx, 2, 280); foot(ctx, app, NAV);
+}
+
+/** Nothing here yet: the mode is still being made. */
+export function drawTag(app, r) {
+  const ctx = page(app, r, 'dusk', 'TAG'); text(ctx, 'COMING SOON', W / 2, 150, '#ffc52e', { align: 0.5, scale: 4, shadow: SH }); text(ctx, 'THIS MODE IS STILL BEING MADE', W / 2, 200, '#ffffff', { align: 0.5, shadow: SH });
+  backRow(app, ctx, 0, 280); foot(ctx, app, NAV);
+}
+
 export function drawLevels(app, r) {
-  const ctx = r.ui, t = r.t, n = app.campaign.length, pick = app.campaign[Math.min(app.menu, n - 1)].level, theme = pick.zones[0].theme; r.ctx.globalAlpha = 1;
-  r.drawBg(r.ctx, r.background(theme), t * 1.2, 1500, 1); ctx.fillStyle = '#0b081866'; ctx.fillRect(0, 0, W, H);
-  text(ctx, 'CHOOSE A LEVEL', W / 2, 26, '#19f0ff', { align: 0.5, scale: 3, shadow: SH });
+  const n = app.campaign.length, pick = app.campaign[Math.min(app.menu, n - 1)].level, ctx = page(app, r, pick.zones[0].theme, 'TIME ATTACK'), gap = Math.min(84, Math.floor(236 / n)), tall = gap - 8, small = tall < 60;
   app.campaign.forEach(({ file, level }, i) => {
-    const on = i === app.menu, y = 70 + i * 84, a = corruptionArc(level), b = app.settings.best[file], beaten = app.beaten(i - 1), x = 90 + (on && app.nudge > 0 ? Math.round(Math.sin(app.nudge) * 4) : 0); app.hit(i, 90, y, 460, 72);
-    ctx.fillStyle = on ? '#141030f0' : '#141030a8'; ctx.fillRect(x, y, 460, 72); ctx.fillStyle = on ? '#ffe81a' : '#352d62'; ctx.fillRect(x, y, on ? 4 : 1, 72); ctx.fillRect(x + (on ? 456 : 459), y, on ? 4 : 1, 72);
+    const on = i === app.menu, y = (small ? 54 : 58) + i * gap, best = app.settings.best[file], run = app.settings.times[file], beaten = app.beaten(i - 1), x = card(app, ctx, i, y, tall);
+    if (small) { // more levels than tall cards have room for: the same facts in two lines
+      const m = Math.round(tall / 2), grey = '#8d85b8', name = !beaten ? grey : on ? '#ffe81a' : '#ffffff'; text(ctx, i + 1, x + 34, y + m - 10, !beaten ? '#6d659a' : on ? '#ffe81a' : '#b3add9', { align: 0.5, scale: 3 }); text(ctx, level.name, x + 66, y + m - 13, name, { scale: 2, shadow: SH });
+      if (!beaten) { text(ctx, 'LOCKED', x + 66, y + m + 6, '#ffc52e'); text(ctx, app.devMode ? 'OPEN ANYWAY IN DEV MODE' : `BEAT ${app.campaign[i - 1].level.name} IN THE CAMPAIGN`, x + 114, y + m + 6, '#b3add9'); padlock(ctx, x + 416, y + m - 10, on ? '#ffe81a' : grey); return; }
+      text(ctx, level.subtitle, x + 66, y + m + 6, '#b3add9'); if (best) { text(ctx, 'RANK', x + 318, y + m + 6, '#9af4ff'); text(ctx, best.rank, x + 346, y + m + 6, RANK[best.rank]); }
+      text(ctx, 'BEST TIME', x + 440, y + m - 13, '#9af4ff', { align: 1 }); text(ctx, run ? clock(run.time, true) : '-:--.--', x + 440, y + m - 1, run ? '#ffe81a' : '#6d659a', { align: 1, scale: 2, shadow: SH }); return;
+    }
     text(ctx, i + 1, x + 34, y + 20, !beaten ? '#6d659a' : on ? '#ffe81a' : '#b3add9', { align: 0.5, scale: 4 }); text(ctx, level.name, x + 66, y + 14, !beaten ? '#8d85b8' : on ? '#ffe81a' : '#ffffff', { scale: 2, shadow: SH });
-    if (!beaten) { text(ctx, 'LOCKED', x + 66, y + 35, '#ffc52e'); text(ctx, app.devMode ? 'OPEN ANYWAY IN DEV MODE' : `BEAT ${app.campaign[i - 1].level.name} FIRST`, x + 66, y + 52, '#b3add9'); padlock(ctx, x + 416, y + 22, on ? '#ffe81a' : '#8d85b8'); return; }
+    if (!beaten) { text(ctx, 'LOCKED', x + 66, y + 35, '#ffc52e'); text(ctx, app.devMode ? 'OPEN ANYWAY IN DEV MODE' : `BEAT ${app.campaign[i - 1].level.name} IN THE CAMPAIGN`, x + 66, y + 50, '#b3add9'); padlock(ctx, x + 416, y + 22, on ? '#ffe81a' : '#8d85b8'); return; }
     text(ctx, level.subtitle, x + 66, y + 35, '#b3add9');
-    text(ctx, `CITY INTEGRITY ${pct(a.start)}% > ${pct(a.peak)}%`, x + 66, y + 52, '#9af4ff'); if (b) { text(ctx, b.rank, x + 426, y + 12, RANK[b.rank], { align: 0.5, scale: 5, shadow: SH }); text(ctx, clock(b.time), x + 426, y + 54, '#ffffff', { align: 0.5 }); }
+    if (best) { text(ctx, 'CAMPAIGN RANK', x + 66, y + 50, '#9af4ff'); text(ctx, best.rank, x + 150, y + 50, RANK[best.rank]); }
+    text(ctx, 'BEST TIME', x + 440, y + 14, '#9af4ff', { align: 1 }); text(ctx, run ? clock(run.time, true) : '-:--.--', x + 440, y + 30, run ? '#ffe81a' : '#6d659a', { align: 1, scale: 2, shadow: SH });
   });
   if (app.nudge > 0) app.nudge -= 1;
-  const y = 78 + n * 84, on = app.menu === n; app.hit(n, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); foot(ctx, app, NAV);
+  backRow(app, ctx, n, (small ? 56 : 66) + n * gap); foot(ctx, app, NAV);
+}
+
+/** The end of a time attack run. */
+function drawRun(app, r) {
+  const ctx = r.ui, q = app.resultT, k = Math.min(1, q / 26), { time, old, better, fair, diff } = app.result;
+  ctx.fillStyle = '#0b0818'; ctx.globalAlpha = 0.78 * k; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+  text(ctx, 'TIME ATTACK', W / 2, 34, '#19f0ff', { align: 0.5, scale: 2, shadow: SH }); text(ctx, app.world.level.name, W / 2, 60, '#ffffff', { align: 0.5 });
+  if (q > 14) { text(ctx, 'YOUR TIME', W / 2, 92, '#9af4ff', { align: 0.5, shadow: SH }); text(ctx, clock(q < 68 ? time * (q - 14) / 54 : time, true), W / 2, 110, '#ffffff', { align: 0.5, scale: 6, shadow: SH }); }
+  if (q > 78 && old !== null) { text(ctx, better ? 'OLD BEST' : 'BEST', 250, 182, '#9af4ff', { align: 1, shadow: SH }); text(ctx, clock(old, true), 266, 178, '#ffffff', { scale: 2, shadow: SH }); text(ctx, gapText(diff), 266 + 130, 178, diff < 0 ? '#8dffb0' : '#ff9a7a', { scale: 2, shadow: SH }); }
+  if (q > 90) text(ctx, !fair ? 'NOT SAVED: DEV TOOLS WERE USED' : better ? 'NEW RECORD!' : 'NO NEW RECORD THIS TIME', W / 2, 218, !fair ? '#ffc52e' : better ? (q % 30 < 20 ? '#ffe81a' : '#ffffff') : '#b3add9', { align: 0.5, scale: better ? 3 : 1, shadow: SH });
+  if (q >= 100) { buttons(app, ctx); foot(ctx, app, '{OK}: SELECT'); }
+}
+function buttons(app, ctx) {
+  const it = app.items, g = 170; it.forEach(([label], i) => { const x = W / 2 + (i - (it.length - 1) / 2) * g, on = i === app.menu; app.hit(i, x - 80, 300, 160, 29); if (on) { ctx.fillStyle = '#141030'; ctx.fillRect(x - 76, 304, 152, 21); ctx.fillStyle = '#ffe81a'; ctx.fillRect(x - 76, 304, 3, 21); ctx.fillRect(x + 73, 304, 3, 21); } text(ctx, label, x, 311, on ? '#ffe81a' : '#ffffff', { align: 0.5, shadow: SH }); });
 }
 
 export function drawResults(app, r) {
+  if (app.run) return drawRun(app, r);
   const ctx = r.ui, w = app.world, s = w.stats, q = app.resultT, k = Math.min(1, q / 26);
   ctx.fillStyle = '#0b0818'; ctx.globalAlpha = 0.72 * k; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
   text(ctx, 'FLASH SAVED THE DAY', W / 2, 34, '#19f0ff', { align: 0.5, scale: 2, shadow: SH }); text(ctx, w.level.name, W / 2, 60, '#ffffff', { align: 0.5 });
   const rows = [['TIME', clock(s.time)], ['VOLTS', `${s.volts} / ${w.voltTotal}`], ['ENEMIES', s.kills], ['HITS TAKEN', s.hits], ['KNOCKOUTS', s.deaths], ['BONUS', s.bonus], ['SCORE', s.score]];
   rows.forEach(([a, b], i) => { if (q > 14 + i * 9) { text(ctx, a, 170, 88 + i * 20, '#9af4ff', { shadow: SH }); text(ctx, String(b), 356, 88 + i * 20, '#ffffff', { align: 1, shadow: SH }); } });
   if (q > 90) { const j = Math.max(1, 14 - (q - 90)); text(ctx, 'RANK', 470, 90, '#ffe81a', { align: 0.5, scale: 2, shadow: SH }); text(ctx, s.rank, 470, 122, RANK[s.rank], { align: 0.5, scale: j > 4 ? 13 : 10, shadow: SH }); if (app.newBest) text(ctx, 'NEW BEST', 470, 202, '#8dffb0', { align: 0.5, shadow: SH }); }
-  if (q > 78 && w.level.restore) { // what winning did for the city
-    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170; text(ctx, 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
+  if (q > 78 && w.level.restore) { // what winning did for the place
+    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170; text(ctx, isWild(app.themes[z[z.length - 1].theme]) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
     ctx.fillStyle = SH; ctx.fillRect(x, 252, 300, 10); ctx.fillStyle = '#22d3ee'; ctx.fillRect(x + 2, 254, 296 * (1 - c), 6); ctx.fillStyle = q % 30 < 20 ? '#8dffb0' : '#ffffff'; ctx.fillRect(x + 2 + 296 * (1 - c), 254, 296 * (c - Math.max(0, v)), 6); if (u === 1) text(ctx, 'THE CORRUPTION FADES A LITTLE', W / 2, 270, '#8dffb0', { align: 0.5, shadow: SH });
   }
-  if (q >= 100) { const it = app.items, g = 170; it.forEach(([label], i) => { const x = W / 2 + (i - (it.length - 1) / 2) * g, on = i === app.menu; app.hit(i, x - 80, 300, 160, 29); if (on) { ctx.fillStyle = '#141030'; ctx.fillRect(x - 76, 304, 152, 21); ctx.fillStyle = '#ffe81a'; ctx.fillRect(x - 76, 304, 3, 21); ctx.fillRect(x + 73, 304, 3, 21); } text(ctx, label, x, 311, on ? '#ffe81a' : '#ffffff', { align: 0.5, shadow: SH }); }); if (app.opened) text(ctx, `${app.opened} IS NOW OPEN`, W / 2, 288, '#ffe81a', { align: 0.5, shadow: SH }); else if (app.campaignIndex === app.campaign.length - 1) text(ctx, 'TO BE CONTINUED', W / 2, 288, '#b3add9', { align: 0.5, shadow: SH }); foot(ctx, app, '{OK}: SELECT'); }
+  if (q >= 100) { buttons(app, ctx); if (app.opened) text(ctx, `${app.opened} IS UNLOCKED FOR TIME ATTACK`, W / 2, 288, '#ffe81a', { align: 0.5, shadow: SH }); else if (app.campaignIndex === app.campaign.length - 1) text(ctx, 'TO BE CONTINUED', W / 2, 288, '#b3add9', { align: 0.5, shadow: SH }); foot(ctx, app, '{OK}: SELECT'); }
 }

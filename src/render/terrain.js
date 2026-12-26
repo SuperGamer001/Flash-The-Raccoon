@@ -6,6 +6,7 @@ import { PixelBuffer, C, mix, bayer } from '../core/pixels.js';
 import { hash2, noise2, clamp, mod } from '../core/math.js';
 import { buildSegments, flatten } from '../physics/geometry.js';
 import { pieceOutline, corruptionAt, zoneIndexAt } from '../game/level.js';
+import { WILD_CAPS, WILD_BODIES, wildCap, wildBody, wildGrowth, wildBridge, markSeams } from './wild-terrain.js';
 
 export const CHUNK = 256;
 const BAND = 30;
@@ -17,7 +18,7 @@ export function preparePieces(level) {
     const pts = pieceOutline(t);
     const segs = buildSegments(pts, !t.open, {});
     // the "cap" is every walkable edge plus whatever curves smoothly out of it
-    segs.forEach((s) => { s.cap = s.ny < -0.35; });
+    segs.forEach((s) => { s.cap = s.ny < -0.35 || (!!t.under && s.ny > 0.35); }); // `under` plates the underside too: a place to run upside down
     const n = segs.length, link = (a, b) => { let d = Math.abs(a.angle - b.angle); if (d > Math.PI) d = Math.PI * 2 - d; return d < 0.4; };
     for (let pass = 0; pass < 2; pass++) for (let k = 0; k < n * 2; k++) { const i = pass ? n * 2 - 1 - k : k, a = segs[i % n], b = segs[(i + (pass ? n - 1 : 1)) % n]; if (a.cap && !b.cap && !t.open && b.ny < 0.35 && link(a, b)) b.cap = true; }
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
@@ -28,6 +29,7 @@ export function preparePieces(level) {
     const pts = flatten(r.points, false), segs = buildSegments(pts, false, {}), xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
     out.push({ t: r, zone: zoneIndexAt(level, (Math.min(...xs) + Math.max(...xs)) / 2), kind: 'rail', pts, segs, x0: Math.min(...xs) - 8, x1: Math.max(...xs) + 8, y0: Math.min(...ys) - 8, y1: Math.max(...ys) + 40 });
   }
+  markSeams(out);
   return out;
 }
 
@@ -53,8 +55,9 @@ const depthBuf = new Float32Array(CHUNK * CHUNK), alongBuf = new Float32Array(CH
 function paintSolid(buf, p, th, X0, Y0, corr) {
   const N = CHUNK;
   depthBuf.fill(1e9); edgeBuf.fill(1e9);
-  const caps = [];
+  const caps = [], wild = WILD_BODIES.has(th.bodyStyle);
   for (const s of p.segs) {
+    if (wild && s.seam) continue;
     const lx = Math.min(s.x1, s.x2), hx = Math.max(s.x1, s.x2), ly = Math.min(s.y1, s.y2), hy = Math.max(s.y1, s.y2);
     if (s.cap && s.ny < -0.05 && hx >= X0 && lx <= X0 + N && ly <= Y0 + N) caps.push(s);
     const R = s.cap ? BAND : 6;
@@ -75,7 +78,7 @@ function paintSolid(buf, p, th, X0, Y0, corr) {
   }
   const pal = palette(th);
   const poly = p.pts.map((q) => [q.x - X0, q.y - Y0]);
-  const station = p.t.style === 'station';
+  const station = p.t.style === 'station', wide = p.x1 - p.x0 > p.y1 - p.y0;
   buf.poly(poly, (x, y) => {
     const i = y * N + x, wx = x + X0, wy = y + Y0;
     let v = 1e9;
@@ -85,7 +88,7 @@ function paintSolid(buf, p, th, X0, Y0, corr) {
     const c = corr[0] + (corr[1] - corr[0]) * (x / N);
     let q;
     if (d < 1e8) q = capPixel(pal, d, along, wx, wy, c);
-    if (q === undefined) q = bodyPixel(pal, wx, wy, deep, edgeBuf[i], station);
+    if (q === undefined) q = wild ? wildBody(pal, wx, wy, Math.min(v, 900), edgeBuf[i], wide) : bodyPixel(pal, wx, wy, deep, edgeBuf[i], station);
     if (c > 0.02 && d > 3) { const z = corruptPixel(pal, wx, wy, c, d); if (z !== undefined) q = z; }
     if (edgeBuf[i] < 1.4 && d > 3) q = pal.line;
     return q;
@@ -95,11 +98,11 @@ function paintSolid(buf, p, th, X0, Y0, corr) {
 
 const palCache = new Map();
 function palette(th) {
-  const k = JSON.stringify([th.body, th.cap, th.trim, th.glow, th.accent, th.rock, th.capStyle, th.bodyStyle]);
+  const k = JSON.stringify([th.body, th.cap, th.trim, th.glow, th.accent, th.rock, th.capStyle, th.bodyStyle, th.foliage]);
   let p = palCache.get(k);
   if (!p) {
     const c = (a) => a.map(C);
-    p = { body: c(th.body), cap: c(th.cap), trim: c(th.trim), rock: c(th.rock), glow: C(th.glow), accent: C(th.accent), glowDim: mix(th.glow, th.body[0], 0.55), line: mix(th.body[0], '#05040c', 0.6), dark: mix(th.body[0], '#05040c', 0.35), capStyle: th.capStyle, bodyStyle: th.bodyStyle };
+    p = { body: c(th.body), cap: c(th.cap), trim: c(th.trim), rock: c(th.rock), foliage: c(th.foliage), glow: C(th.glow), accent: C(th.accent), glowDim: mix(th.glow, th.body[0], 0.55), line: mix(th.body[0], '#05040c', 0.6), dark: mix(th.body[0], '#05040c', 0.35), capStyle: th.capStyle, bodyStyle: th.bodyStyle };
     if (palCache.size > 40) palCache.clear();
     palCache.set(k, p);
   }
@@ -109,6 +112,7 @@ export { palette };
 
 function capPixel(P, d, s, wx, wy, c) {
   const k = Math.floor(s);
+  if (WILD_CAPS.has(P.capStyle)) return wildCap(P, d, s);
   switch (P.capStyle) {
     case 'grass': {
       const t = 6 + hash2(k >> 2, 1) * 6 + Math.sin(s * 0.09) * 2;
@@ -253,7 +257,8 @@ function growth(buf, p, P, X0, Y0, corr) {
     if (Math.max(s.x1, s.x2) < X0 - 10 || Math.min(s.x1, s.x2) > X0 + CHUNK + 10 || Math.min(s.y1, s.y2) > Y0 + CHUNK + 14 || Math.max(s.y1, s.y2) < Y0 - 14) continue;
     for (let i = 0; i < s.len; i++) {
       const k = Math.floor(s.along + i), x = s.x1 + s.tx * i - X0, y = s.y1 + s.ty * i - Y0;
-      if (P.capStyle === 'grass') { const h = Math.floor(hash2(k, 81) ** 2 * 6); for (let q = 1; q <= h; q++) buf.px(x + (q > 3 ? 1 : 0), y - q, q === h ? P.cap[2] : P.cap[1]); }
+      if (WILD_CAPS.has(P.capStyle)) wildGrowth(buf, x, y, k, P);
+      else if (P.capStyle === 'grass') { const h = Math.floor(hash2(k, 81) ** 2 * 6); for (let q = 1; q <= h; q++) buf.px(x + (q > 3 ? 1 : 0), y - q, q === h ? P.cap[2] : P.cap[1]); }
       else if (P.capStyle === 'crystal' && hash2(k >> 3, 82) > 0.8) { const w = Math.abs(mod(k, 8) - 4), h = Math.floor((4 - w) * (1 + hash2(k >> 3, 83) * 2.4)); for (let q = 1; q <= h; q++) buf.px(x, y - q, mod(k, 8) < 4 ? P.cap[2] : P.cap[1]); }
       else if (P.capStyle === 'plate' && mod(k, 80) < 3) buf.px(x, y - 1, P.cap[1]);
     }
@@ -262,6 +267,7 @@ function growth(buf, p, P, X0, Y0, corr) {
 
 function paintBridge(buf, p, th, X0, Y0) {
   const P = palette(th);
+  if (WILD_BODIES.has(th.bodyStyle)) return wildBridge(buf, p, P, X0, Y0, CHUNK);
   for (const s of p.segs) for (let i = 0; i < s.len; i += 0.5) {
     const x = s.x1 + s.tx * i - X0, k = Math.floor(s.along + i);
     if (x < -2 || x > CHUNK + 2) continue;

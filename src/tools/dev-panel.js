@@ -1,5 +1,6 @@
 // F1 panel: live state, slow motion, cheats and physics tuning.
 import { h } from './dom.js';
+import { roleOf } from '../game/entities.js';
 
 const GROUPS = {
   Running: ['accel', 'decel', 'friction', 'topSpeed', 'maxGroundSpeed'], Slopes: ['slope', 'climbSpeed', 'slopeRollUp', 'slopeRollDown', 'rollFriction', 'rollDecel', 'slipSpeed', 'slipLockFrames'],
@@ -22,10 +23,10 @@ export class DevPanel {
       h('header', h('b', 'Dev panel'), h('span.dim', 'F1 closes')),
       this.info,
       h('div.row', btn('Pause (P)', () => { a.paused = !a.paused; }), btn('Step (.)', () => { a.paused = true; a.stepOnce = true; }), btn('Slower ([)', () => { a.speed = Math.max(0.1, a.speed / 2); }), btn('Faster (])', () => { a.speed = Math.min(2, a.speed * 2); }), this.speedEl),
-      h('div.row', btn('Invincible (G)', () => a.dev({ type: 'god', on: !a.world?.god })), btn('Fly (V)', () => a.dev({ type: 'fly', on: a.world?.player.mode !== 'fly' })), ...['volts', 'shield', 'overdrive', 'board'].map((i) => btn('+' + i, () => a.dev({ type: 'give', item: i })))),
-      h('div.row', h('select', { onchange: (e) => { const [x, y] = e.target.value.split(',').map(Number); if (Number.isFinite(x)) a.dev({ type: 'teleport', x, y: y - 32 }); e.target.selectedIndex = 0; e.target.blur(); } }, h('option', 'Teleport to checkpoint'), (a.world?.level.entities ?? []).filter((e) => ['checkpoint', 'goal'].includes(e.type)).map((e) => h('option', { value: `${e.x},${e.y}` }, `${e.type} at ${e.x}`))), btn('Capture (F9)', () => a.capture(), 'Save inputs, state and a screenshot to captures/')),
+      h('div.row', btn('Invincible (G)', () => a.dev({ type: 'god', on: !a.world?.god })), btn('Fly (V)', () => a.dev({ type: 'fly', on: a.world?.player.mode !== 'fly' })), btn('Flip gravity', () => a.dev({ type: 'gravity' })), ...['volts', 'shield', 'overdrive', 'board'].map((i) => btn('+' + i, () => a.dev({ type: 'give', item: i })))),
+      h('div.row', h('select', { onchange: (e) => { const [x, y] = e.target.value.split(',').map(Number); if (Number.isFinite(x)) a.dev({ type: 'teleport', x, y: y - 32 }); e.target.selectedIndex = 0; e.target.blur(); } }, h('option', 'Teleport to checkpoint'), (a.world?.level.entities ?? []).filter((e) => ['checkpoint', 'goal'].includes(roleOf(e.type))).map((e) => h('option', { value: `${e.x},${e.y}` }, `${roleOf(e.type)} at ${e.x}`))), btn('Capture (F9)', () => a.capture(), 'Save inputs, state and a screenshot to captures/')),
       h('details', { open: true }, h('summary', 'Animation transitions'), this.logEl),
-      h('details', h('summary', 'Physics tuning'), h('div.row', btn('Save to data/physics.json', async () => { if (await a.save('data/physics.json', JSON.stringify(a.physics, null, 2) + '\n')) a.toast('Physics saved'); }), btn('Undo changes', () => { Object.assign(a.physics, saved); this.build(); })), ...Object.entries(GROUPS).map(([g, ks]) => h('div', h('h4', g), ks.map(field)))),
+      h('details', h('summary', 'Physics tuning'), h('div.row', btn('Save to data/physics.json', async () => { if (await a.save('data/physics.json', JSON.stringify(a.physics, null, 2) + '\n')) { a.stock = JSON.stringify(a.physics); a.toast('Physics saved'); } }), btn('Undo changes', () => { Object.assign(a.physics, saved); this.build(); })), ...Object.entries(GROUPS).map(([g, ks]) => h('div', h('h4', g), ks.map(field)))),
     );
     this.refresh();
   }
@@ -36,7 +37,7 @@ export class DevPanel {
     this.speedEl.textContent = `${a.paused ? 'paused, ' : ''}${a.speed}x`;
     if (!p) { this.info.textContent = 'Start a level to see live state.'; return; }
     const f = (v, n = 2) => v.toFixed(n).padStart(7);
-    this.info.textContent = `pos   ${f(p.x, 1)} ${f(p.y, 1)}   frame ${w.frame}\nground speed ${f(p.gsp)}   angle ${f(p.angle * 57.2958, 0)}\nvelocity     ${f(p.vx)} ${f(p.vy)}\nmode  ${p.mode}  ${p.grounded ? 'ground' : 'air'}  layer ${p.layer === 1 ? 'A' : 'B'}${p.ball ? '  ball' : ''}${p.board ? '  board' : ''}\nstate ${p.anim.state}  ->  ${p.anim.anim} [${p.anim.i + 1}/${p.anim.def.frames.length}]\n${w.god ? 'INVINCIBLE  ' : ''}${p.unstuckCount ? `unstuck ${p.unstuckCount}x  ` : ''}corruption ${(w.corruption * 100).toFixed(0)}%  entities ${w.entities.length}`;
+    this.info.textContent = `pos   ${f(p.x, 1)} ${f(p.y, 1)}   frame ${w.frame}\nground speed ${f(p.gsp)}   angle ${f(p.angle * 57.2958, 0)}\nvelocity     ${f(p.vx)} ${f(p.vy)}\nmode  ${p.mode}  ${p.grounded ? 'ground' : 'air'}  layer ${p.layer === 1 ? 'A' : 'B'}${p.ball ? '  ball' : ''}${p.board ? '  board' : ''}${p.grav < 0 ? '  falls up' : ''}\nstate ${p.anim.state}  ->  ${p.anim.anim} [${p.anim.i + 1}/${p.anim.def.frames.length}]\n${w.god ? 'INVINCIBLE  ' : ''}${p.unstuckCount ? `unstuck ${p.unstuckCount}x  ` : ''}corruption ${(w.corruption * 100).toFixed(0)}%  entities ${w.entities.length}`;
     this.logEl.textContent = p.anim.log.slice(-9).reverse().map((l) => `${String(l.frame).padStart(6)}  ${l.from} -> ${l.to}`).join('\n');
   }
 }

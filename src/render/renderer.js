@@ -10,13 +10,18 @@ import { buildSprites, paintDecor, glitch, DECOR } from './sprites.js';
 import { Effects } from './effects.js';
 import { text, UI_W, UI_H } from './text.js';
 import { fill } from '../core/hints.js';
+import { clock, gapText } from '../game/save.js';
+import { lightOf, mixLight } from './light.js';
 import { css, mix } from '../core/pixels.js';
 import { drawWeather, drawRifts } from './weather.js';
+import { isWild } from './theme-schema.js';
+import { drawWild, drawGeyser, drawWater, drawDepths, drawStampede, drawMount } from './wild-draw.js';
 import { HEAL_AT } from '../game/world.js';
+import { prop } from '../game/entities.js';
 import { clamp, lerp, mod, hash2, TAU } from '../core/math.js';
 
-const WIDE = new Set(['tide', 'laser', 'goo', 'meteor', 'lightning']); // drawn far from where they stand
-const U = UI_W / W; // world pixels to HUD pixels
+const WIDE = new Set(['chestnuts', 'vine', 'gravelmaw', 'tide', 'laser', 'goo', 'meteor', 'lightning', 'flip', 'mace', 'colorblock']); // drawn far from where they stand
+const VW = W, U = UI_W / W; // world pixels to HUD pixels
 const GHOSTS = ['#22d3ee', '#ffc52e'];
 export function toCanvas(buf) {
   const c = document.createElement('canvas'); c.width = buf.w; c.height = buf.h;
@@ -25,7 +30,9 @@ export function toCanvas(buf) {
   return c;
 }
 const surface = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const each = (o, fn) => (Array.isArray(o) ? o.map(fn) : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, each(v, fn)])));
+const each = (o, fn) => (Array.isArray(o) ? o.map((v) => (Array.isArray(v) ? each(v, fn) : fn(v))) : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, each(v, fn)])));
+
+const GLOWS = new Set(['volt', 'loosevolt', 'shot']);
 
 export class Renderer {
   constructor(canvas, { themes, animations, sheets }) {
@@ -39,7 +46,7 @@ export class Renderer {
     this.fx = new Effects();
     this.bgs = new Map(); this.decorCache = new Map(); this.chunks = new Map(); this.loopCache = new Map(); this.tinted = {};
     this.glitchFx = true; this.t = 0; this.vw = W; this.vh = H; this.maxChunks = 320;
-    this.scratch = surface(W, H);
+    this.scratch = surface(W, H); this.skyLight = true; this.fore = surface(W, H); this.lit = surface(W, H); // see layer() and shine()
     this.level = null; this.healed = new Map(); this.wet = 0; this.boltT = 400; this.thunder = 0;
   }
 
@@ -56,10 +63,27 @@ export class Renderer {
     }
     return out;
   }
+  // ---- light from the sky ------------------------------------------------------
+
+  /** What to draw the foreground on. With sky lighting on it is a picture of its own, and shine() puts it over the sky. */
+  layer() { if (!this.skyLight) return this.ctx; const c = this.fore.getContext('2d'); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingEnabled = false; c.clearRect(0, 0, W, H); return c; }
+  /** Give the foreground the colours of the sky behind it: theme a, or on the way from a to b. */
+  shine(a, b = null, k = 0) {
+    if (!this.skyLight) return; b ??= a;
+    const L = mixLight(lightOf(this.themes[a] ?? Object.values(this.themes)[0]), lightOf(this.themes[b] ?? this.themes[a] ?? Object.values(this.themes)[0]), k), c = this.lit.getContext('2d'), flash = this.wet > 0 ? this.flash ?? 0 : 0, up = (v) => v.map((q) => Math.round(q + (255 - q) * flash * 0.7)), rgb = (v, al = 1) => `rgba(${v.join()},${al})`;
+    c.globalAlpha = 1; c.globalCompositeOperation = 'copy'; c.drawImage(this.fore, 0, 0);
+    const tint = c.createLinearGradient(0, 0, 0, H); tint.addColorStop(0, rgb(up(L.top))); tint.addColorStop(0.55, rgb(up(L.mid))); tint.addColorStop(1, rgb(up(L.low))); c.globalCompositeOperation = 'multiply'; c.fillStyle = tint; c.fillRect(0, 0, W, H);
+    const glow = c.createRadialGradient(L.x, L.y, 30, L.x, L.y, 620); glow.addColorStop(0, rgb(L.sun, L.warm)); glow.addColorStop(0.45, rgb(L.sun, L.warm * 0.4)); glow.addColorStop(1, rgb(L.sun, 0)); c.globalCompositeOperation = 'soft-light'; c.fillStyle = glow; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'screen'; c.globalAlpha = 0.22; c.fillRect(0, 0, W, H);
+    c.globalAlpha = 1; c.globalCompositeOperation = 'destination-in'; c.drawImage(this.fore, 0, 0); this.ctx.drawImage(this.lit, 0, 0);
+    // a thin bright edge on the side that faces the sun
+    const dx = L.x < W * 0.4 ? 1 : L.x > W * 0.6 ? -1 : 0; c.globalCompositeOperation = 'copy'; c.drawImage(this.fore, 0, 0); c.globalCompositeOperation = 'destination-out'; c.drawImage(this.fore, dx, 1); c.globalCompositeOperation = 'source-in'; c.fillStyle = rgb(flash > 0.1 ? [216, 232, 255] : L.sun); c.fillRect(0, 0, W, H);
+    this.ctx.globalAlpha = Math.min(1, L.rim + flash * 0.5); this.ctx.drawImage(this.lit, 0, 0); this.ctx.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  }
+
   /** Start a frame: an empty HUD over whatever the world draws. */
   begin() { this.t++; this.ui.globalAlpha = 1; this.ui.clearRect(0, 0, UI_W, UI_H); }
 
-  setLevel(level) { this.level = level; this.pieces = preparePieces(level); this.chunks.clear(); this.loopCache.clear(); this.fx.clear(); this.asked?.clear(); this.healed.clear(); this.gen = (this.gen ?? 0) + 1; this.told = false; }
+  setLevel(level) { this.level = level; this.pieces = preparePieces(level); this.lie = null; this.chunks.clear(); this.loopCache.clear(); this.fx.clear(); this.asked?.clear(); this.healed.clear(); this.gen = (this.gen ?? 0) + 1; this.told = false; }
 
   /** Ask the paint worker for something it has not been asked for yet. */
   ask(key, msg) {
@@ -78,13 +102,14 @@ export class Renderer {
   lookAhead(cx, cy, dir) {
     const i0 = Math.floor(cx / CHUNK), i1 = Math.floor((cx + W) / CHUNK), j0 = Math.floor((cy - 130) / CHUNK), j1 = Math.floor((cy + H + 130) / CHUNK), col = (i) => { for (let j = j0; j <= j1; j++) { const k = i * 10000 + j; if (!this.chunks.has(k)) this.ask(k, { cx: i, cy: j }); } };
     for (let i = i0; i <= i1; i++) col(i); for (let q = 1; q <= 7; q++) { col(dir > 0 ? i1 + q : i0 - q); if (q < 3) col(dir > 0 ? i0 - q : i1 + q); }
+    for (const e of this.level.entities) if (e.type === 'portal' && Math.abs(e.x - cx - W / 2) < 1500) { const o = this.level.entities.find((q) => q.type === 'portal' && q !== e && prop(q, 'link') === prop(e, 'link')); if (o) for (let i = Math.floor((o.x - W * 0.7) / CHUNK); i * CHUNK < o.x + W * 0.7; i++) for (let j = Math.floor((o.y - H * 0.75) / CHUNK); j * CHUNK < o.y + H * 0.75; j++) if (!this.chunks.has(i * 10000 + j)) this.ask(i * 10000 + j, { cx: i, cy: j }); }
     this.level.loops.forEach((l, i) => { if (!this.loopCache.has(l) && Math.abs(l.x - cx - W / 2) < 2600) this.ask('loop' + i, { loop: i }); });
   }
   /** Do the slow one-off work before play starts: backdrops, sprite sheet decoding, ghost colours. */
   warm() { for (const z of this.level.zones) this.background(z.theme); for (const left of [false, true]) { this.ctx.drawImage(left ? this.sheets.left : this.sheets.right, 0, 0, 1, 1); for (const c of GHOSTS) this.ctx.drawImage(this.tintedSheet(left, c), 0, 0, 1, 1); } }
   /** Editor: the level changed inside this box, repaint only what it touches. */
   refresh(level, box) {
-    this.level = level; this.pieces = preparePieces(level);
+    this.level = level; this.pieces = preparePieces(level); this.lie = null;
     if (!box) { this.chunks.clear(); this.loopCache.clear(); return; }
     for (const [k, c] of this.chunks) if ((c.cx + 1) * CHUNK > box.x0 - 40 && c.cx * CHUNK < box.x1 + 40 && (c.cy + 1) * CHUNK > box.y0 - 40 && c.cy * CHUNK < box.y1 + 60) this.chunks.delete(k);
   }
@@ -125,7 +150,7 @@ export class Renderer {
   }
 
   /** alpha interpolates between the last two simulation steps. */
-  render(w, alpha = 1, { hud = true, card = true, overlay = false, cam = null } = {}) {
+  render(w, alpha = 1, { hud = true, card = true, overlay = false, cam = null, run = null } = {}) {
     const ctx = this.ctx, ui = this.ui, c = w.camera;
     this.begin();
     let cx = cam ? cam.x : lerp(c.px, c.x, alpha), cy = cam ? cam.y : lerp(c.py, c.y, alpha);
@@ -135,24 +160,29 @@ export class Renderer {
     const mid = cx + W / 2;
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     this.drawBackground(ctx, mid, cx, cy);
+    const fg = this.layer(); // everything up to the weather belongs to the foreground
     const inView = (x, y, m = 120) => x > cx - m && x < cx + W + m && y > cy - m && y < cy + H + m;
-    for (const d of this.level.decor) if (d.layer !== 'front' && inView(d.x, d.y, 150)) this.drawDecor(ctx, d);
-    for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); ctx.drawImage(a.back, l.x - a.R - cx, l.y - l.r - a.R - cy); }
-    for (const e of w.entities) if (e.type === 'fan') this.drawFan(ctx, e); else if (e.type === 'gust') this.drawGust(ctx, e);
-    for (let i = Math.floor(cx / CHUNK); i * CHUNK < cx + W; i++) for (let j = Math.floor(cy / CHUNK); j * CHUNK < cy + H; j++) { const k = this.chunk(i, j); if (k.img) ctx.drawImage(k.img, i * CHUNK - cx, j * CHUNK - cy); }
-    if (w.finished && w.level.restore) this.healGround(ctx, w, cx, cy);
-    for (const e of w.entities) if (e.type !== 'fan' && inView(e.x, e.y, WIDE.has(e.type) ? 2200 : 200)) this.drawEntity(ctx, e, w);
-    this.drawPlayer(ctx, w);
-    for (const e of w.entities) if (e.type === 'goo' && inView(e.x, e.y, 2200)) this.drawGoo(ctx, e);
-    for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); ctx.drawImage(a.front, l.x - a.R - cx, l.y - l.r - a.R - cy); }
-    for (const d of this.level.decor) if (d.layer === 'front' && inView(d.x, d.y, 150)) this.drawDecor(ctx, d);
+    const seen = (d) => { const s = DECOR[d.type], hw = (s?.w ?? 100) / 2 + 12, h = (s?.h ?? 100) + 12; return d.x > cx - hw && d.x < cx + W + hw && d.y > cy - 40 && d.y < cy + H + h + (d.type === 'thruster' ? 0 : 20); }, back = (d) => (d.up || d.type === 'thruster' ? inView(d.x, d.y, 200 + (DECOR[d.type]?.h ?? 0)) : seen(d));
+    for (const d of this.level.decor) if (d.layer !== 'front' && back(d)) this.drawDecor(fg, d);
+    for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); fg.drawImage(a.back, l.x - a.R - cx, l.y - l.r - a.R - cy); }
+    for (const e of w.entities) if (e.type === 'fan') this.drawFan(fg, e); else if (e.type === 'gust') this.drawGust(fg, e); else if (e.type === 'geyser') drawGeyser(this, fg, e); else if (e.type === 'water') drawDepths(this, fg, e);
+    for (let i = Math.floor(cx / CHUNK); i * CHUNK < cx + W; i++) for (let j = Math.floor(cy / CHUNK); j * CHUNK < cy + H; j++) { const k = this.chunk(i, j); if (k.img) fg.drawImage(k.img, i * CHUNK - cx, j * CHUNK - cy); }
+    if (w.finished && w.level.restore) this.healGround(fg, w, cx, cy);
+    const glows = []; // volts and shots shine by themselves: the colour of the sky must not hide them
+    for (const e of w.entities) if (e.type !== 'fan' && inView(e.x, e.y, WIDE.has(e.type) ? 2200 : 200)) { if (fg !== ctx && GLOWS.has(e.type) && e.kind !== 'clod' && e.kind !== 'quill') glows.push(e); else this.drawEntity(fg, e, w); }
+    this.drawPlayer(fg, w);
+    for (const e of w.entities) if (e.type === 'hoop' && inView(e.x, e.y)) this.drawHoop(fg, e, 1); else if (e.type === 'goo' && inView(e.x, e.y, 2200)) this.drawGoo(fg, e); else if (e.type === 'water') drawWater(this, fg, e);
+    for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); fg.drawImage(a.front, l.x - a.R - cx, l.y - l.r - a.R - cy); }
+    for (const d of this.level.decor) if (d.layer === 'front' && back(d)) this.drawDecor(fg, d);
+    this.shine(...this.themesAt(mid)); for (const e of glows) this.drawEntity(ctx, e, w);
     for (const e of w.entities) if (e.type === 'tide') this.drawTide(ctx, e);
     drawWeather(this, ctx, this.theme(mid).weather, cx, cy);
     this.fx.draw(ctx, cx, cy);
     for (const q of w.popups) text(ui, q.text, (q.x - cx) * U, (q.y - cy) * U - q.t * 0.5, q.t > 45 && q.t % 4 < 2 ? '#ffe23a' : '#ffffff', { align: 0.5, shadow: '#1a1030' });
     this.post(ctx, corruptionAt(this.level, mid), w);
+    if (this.fx.flash > 0) { ctx.globalAlpha = this.fx.flash / 14; ctx.fillStyle = '#e8fbff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } // a warp gate changes the whole picture at once
     if (overlay) this.drawOverlay(ctx, w);
-    if (hud) this.drawHud(ui, w, card);
+    if (hud) this.drawHud(ui, w, card, run);
     this.lookAhead(cx, cy, Math.sign(c.x - c.px) || 1);
   }
 
@@ -183,11 +213,11 @@ export class Renderer {
     });
     ctx.globalAlpha = 1;
     ctx.setTransform(z, 0, 0, z, (cx - v.x) * z, (cy - v.y) * z);
-    const near = (x, y, m) => x > cx - m && x < x1 + m && y > cy - m && y < y1 + m, props = (front) => { if (decor) for (const d of L.decor) if ((d.layer === 'front') === front && near(d.x, d.y, 160)) this.drawDecor(ctx, d); };
+    const near = (x, y, m) => x > cx - m && x < x1 + m && y > cy - m && y < y1 + m, props = (front) => { if (decor) for (const d of L.decor) if ((d.layer === 'front') === front && near(d.x, d.y, 160 + (DECOR[d.type]?.h > 150 ? DECOR[d.type].h : 0))) this.drawDecor(ctx, d); };
     props(false);
     const loops = L.loops.filter((l) => near(l.x, l.y - l.r, l.r + 40));
     for (const l of loops) { const a = this.loopArt(l); ctx.drawImage(a.back, l.x - a.R - cx, l.y - l.r - a.R - cy); }
-    for (const e of w.entities) if (e.type === 'fan') this.drawFan(ctx, e); else if (e.type === 'gust') this.drawGust(ctx, e);
+    for (const e of w.entities) if (e.type === 'fan') this.drawFan(ctx, e); else if (e.type === 'gust') this.drawGust(ctx, e); else if (e.type === 'geyser') drawGeyser(this, ctx, e); else if (e.type === 'water') drawDepths(this, ctx, e);
     const flat = (p) => {
       const th = this.themes[p.t.theme] ?? themeOf(L.zones[p.zone]); ctx.beginPath(); p.pts.forEach((q, i) => (i ? ctx.lineTo(q.x - cx, q.y - cy) : ctx.moveTo(q.x - cx, q.y - cy)));
       if (p.kind === 'solid') { ctx.closePath(); ctx.fillStyle = css(th.body[1]); ctx.fill(); }
@@ -207,7 +237,7 @@ export class Renderer {
       }
     }
     for (const e of w.entities) if (e.type !== 'fan' && near(e.x, e.y, WIDE.has(e.type) ? 2200 : 200)) this.drawEntity(ctx, e, w);
-    for (const e of w.entities) if (e.type === 'goo') this.drawGoo(ctx, e);
+    for (const e of w.entities) if (e.type === 'goo') this.drawGoo(ctx, e); else if (e.type === 'water') drawWater(this, ctx, e); else if (e.type === 'hoop' && near(e.x, e.y, 60)) this.drawHoop(ctx, e, 1);
     for (const l of loops) { const a = this.loopArt(l); ctx.drawImage(a.front, l.x - a.R - cx, l.y - l.r - a.R - cy); }
     props(true);
     this.vw = W; this.vh = H; ctx.globalAlpha = 1; ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -216,15 +246,32 @@ export class Renderer {
 
   // ---- background ------------------------------------------------------------
 
-  drawBackground(ctx, mid, cx, cy) {
-    const z = this.level.zones, i = zoneIndexAt(this.level, mid);
-    // crossfade across zone borders
-    let a = i, b = -1, t = 0;
+  /** Themes crossfade across zone borders: [from, to, how far]. `to` is null away from a border. */
+  themesAt(mid) {
+    const z = this.level.zones, i = zoneIndexAt(this.level, mid); let a = i, b = -1, t = 0;
     if (z[i + 1] && mid > z[i + 1].x - 420) { b = i + 1; t = (mid - z[i + 1].x + 420) / 900; } else if (i > 0 && mid < z[i].x + 480) { a = i - 1; b = i; t = (mid - z[i].x + 420) / 900; }
-    if (b >= 0 && z[a].theme === z[b].theme) b = -1;
-    const c = corruptionAt(this.level, mid); this.stormSky(this.theme(mid));
-    this.drawBg(ctx, this.background(z[a].theme), cx, cy, 1, c);
-    if (b >= 0) { ctx.globalAlpha = clamp(t, 0, 1); this.drawBg(ctx, this.background(z[b].theme), cx, cy, ctx.globalAlpha, c); ctx.globalAlpha = 1; }
+    return [z[a].theme, b >= 0 && z[a].theme !== z[b].theme ? z[b].theme : null, clamp(t, 0, 1)];
+  }
+
+  /**
+   * How the land lies, for backdrops on the ground: its height along the level, smoothed, and how high and how low
+   * each zone goes. The horizon stays with the ground instead of with a fixed height.
+   */
+  land() {
+    if (this.lie) return this.lie;
+    const S = 160, L = this.level, tops = this.pieces.filter((p) => p.kind === 'solid' && p.x1 - p.x0 > 240).flatMap((p) => p.segs.filter((s) => s.cap && s.ny < -0.5)), x0 = Math.min(0, ...tops.map((s) => Math.min(s.x1, s.x2))), n = Math.ceil((Math.max(1, ...tops.map((s) => Math.max(s.x1, s.x2))) - x0) / S) + 1, low = new Array(n).fill(null);
+    for (const s of tops) for (let i = Math.floor((Math.min(s.x1, s.x2) - x0) / S); i <= Math.floor((Math.max(s.x1, s.x2) - x0) / S); i++) low[i] = Math.max(low[i] ?? -1e9, (s.y1 + s.y2) / 2);
+    for (let i = 0, last = low.find((v) => v !== null) ?? 1450; i < n; i++) low[i] === null ? (low[i] = last) : (last = low[i]);
+    const y = low.map((_, i) => { let v = 0, q = 0; for (let k = -9; k <= 9; k++) { const j = clamp(i + k, 0, n - 1), g = Math.exp((-k * k) / 30); v += low[j] * g; q += g; } return v / q; });
+    const at = (x) => { const u = clamp((x - x0) / S, 0, n - 1.001), i = Math.floor(u); return n < 2 ? y[0] : lerp(y[i], y[i + 1], u - i); };
+    const zones = L.zones.map((z, i) => { const a = clamp(Math.floor((z.x - x0) / S), 0, n - 1), b = L.zones[i + 1] ? clamp(Math.ceil((L.zones[i + 1].x - x0) / S), a + 1, n) : n, part = y.slice(a, b); return [Math.min(...part), Math.max(...part)]; });
+    return (this.lie = { at, zones });
+  }
+
+  drawBackground(ctx, mid, cx, cy) {
+    const [a, b, t] = this.themesAt(mid), c = corruptionAt(this.level, mid); this.stormSky(this.theme(mid));
+    this.drawBg(ctx, this.background(a), cx, cy, 1, c);
+    if (b) { ctx.globalAlpha = t; this.drawBg(ctx, this.background(b), cx, cy, t, c); ctx.globalAlpha = 1; }
   }
 
   /** Distant lightning: a soft glow in the clouds every few seconds. The game plays `thunder` when it is set. */
@@ -234,13 +281,16 @@ export class Renderer {
     if (--this.boltT <= 0) { this.boltT = 420 + hash2(this.t, 3) * 520; this.boltX = 90 + hash2(this.t, 4) * (W - 180); this.boltSeed = this.t; this.flash = 1; this.thunder = 30 + Math.floor(hash2(this.t, 5) * 40); }
   }
 
+  /** Without cy (menus) the picture stands as it was painted. */
   drawBg(ctx, bg, cx, cy, alpha, corruption = 0) {
     ctx.drawImage(bg.sky, 0, 0);
     if (corruption > 0) drawRifts(ctx, corruption, cx, cy, this.t, alpha);
     if (bg.th.weather === 'rain' && this.flash > 0 && this.glitchFx) this.drawBolt(ctx, alpha);
+    const wild = isWild(bg.th), land = wild && this.level && cy !== null ? this.land() : null, ref = land ? cy + H * 0.6 - land.at(cx + W / 2) : 0; let deep = 0.62;
+    if (land) { const i = zoneIndexAt(this.level, cx + W / 2), near = [i, i + 1, i - 1].find((q) => this.themes[this.level.zones[q]?.theme] === bg.th) ?? i, [y0, y1] = land.zones[near]; deep = clamp((cy + H * 0.6 - y0) / Math.max(400, y1 - y0), 0, 1); }
     bg.layers.forEach((l, i) => {
-      if (i === 3) this.drawTraffic(ctx, bg, cx, cy, alpha);
-      const y = Math.round(l.y - clamp((cy - 1450) * l.py * 0.63, -75, 90));
+      if (i === 3 && !wild) this.drawTraffic(ctx, bg, cx, cy, alpha);
+      const y = Math.round(l.sink ? lerp(l.sink[0], l.sink[1], deep) : l.y - clamp((wild ? ref : cy === null ? 50 : cy - 1450) * l.py * 0.63, -75, wild ? 60 : 90));
       const x0 = -mod(Math.round(cx * l.px + this.t * l.drift), l.w);
       for (let x = x0; x < W; x += l.w) ctx.drawImage(l.c, x, y);
       if (l.below >>> 24 && y + l.h < H) { ctx.fillStyle = css(l.below); ctx.fillRect(0, y + l.h, W, H); }
@@ -266,30 +316,40 @@ export class Renderer {
 
   drawDecor(ctx, d) {
     const a = this.decorArt(d), x = Math.round(d.x - a.width / 2 - this.cx), y = Math.round((d.type === 'thruster' ? d.y : d.y - a.height + 1) - this.cy);
+    if (d.up) { ctx.save(); ctx.translate(x, Math.round(d.y - this.cy)); ctx.scale(1, -1); ctx.drawImage(a, 0, 1 - a.height); ctx.restore(); return; } // hangs from a ceiling
     if (d.flip && d.type !== 'billboard') { ctx.save(); ctx.translate(x + a.width, y); ctx.scale(-1, 1); ctx.drawImage(a, 0, 0); ctx.restore(); } else ctx.drawImage(a, x, y);
     if (d.type === 'turbine') { const hx = x + a.width / 2 + 1, hy = y + 56, a0 = this.t * 0.035 + d.x; for (let i = 0; i < 3; i++) { const q = a0 + (i / 3) * TAU, c = Math.cos(q), s = Math.sin(q); ctx.fillStyle = '#2b4456'; ctx.beginPath(); ctx.moveTo(hx - s * 5, hy + c * 5); ctx.lineTo(hx + c * 58, hy + s * 58); ctx.lineTo(hx + s * 4, hy - c * 4); ctx.fill(); ctx.fillStyle = '#f4fbff'; ctx.beginPath(); ctx.moveTo(hx - s * 3.6, hy + c * 3.6); ctx.lineTo(hx + c * 56, hy + s * 56); ctx.lineTo(hx + s * 2.4, hy - c * 2.4); ctx.fill(); } ctx.fillStyle = '#8fa6b8'; ctx.fillRect(hx - 4, hy - 4, 8, 8); }
   }
 
   // ---- entities --------------------------------------------------------------
 
-  sprite(ctx, img, x, y, { flip = false, rot = 0, flash = false } = {}) {
+  sprite(ctx, img, x, y, { flip = false, rot = 0, flash = false, up = false } = {}) { // up: hangs from a ceiling
     if (flash) { const s = this.scratch2 ??= document.createElement('canvas'); s.width = img.width; s.height = img.height; const q = s.getContext('2d'); q.drawImage(img, 0, 0); q.globalCompositeOperation = 'source-atop'; q.fillStyle = '#ffffff'; q.fillRect(0, 0, s.width, s.height); img = s; }
     x = Math.round(x - this.cx); y = Math.round(y - this.cy);
-    if (!flip && !rot) { ctx.drawImage(img, x - (img.width >> 1), y - (img.height >> 1)); return; }
-    ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot); if (flip) ctx.scale(-1, 1); ctx.drawImage(img, -(img.width >> 1), -(img.height >> 1)); ctx.restore();
+    if (!flip && !rot && !up) { ctx.drawImage(img, x - (img.width >> 1), y - (img.height >> 1)); return; }
+    ctx.save(); ctx.translate(x, y); if (up) ctx.scale(1, -1); if (rot) ctx.rotate(rot); if (flip) ctx.scale(-1, 1); ctx.drawImage(img, -(img.width >> 1), -(img.height >> 1)); ctx.restore();
   }
 
   drawEntity(ctx, e, w) {
     const S = this.S, t = w.frame, x = lerp(e.px, e.x, this.alpha), y = lerp(e.py, e.y, this.alpha), cx = this.cx, cy = this.cy, flash = e.flash > 0 && e.flash % 6 < 3;
+    if (drawWild(this, ctx, e, w, x, y, t, flash)) return;
     switch (e.type) {
       case 'volt': this.sprite(ctx, S.volt[(t >> 2) % 8], e.x, e.y + Math.round(Math.sin(t * 0.06 + e.x * 0.03) * 2)); break;
       case 'loosevolt': if (e.life > 60 || e.life % 4 < 2) this.sprite(ctx, S.volt[(t >> 1) % 8], e.x, e.y); break;
       case 'capsule': this.sprite(ctx, S.capsule[e.item][(t >> 4) % 2], x, y); break;
       case 'checkpoint': this.sprite(ctx, S.checkpoint[e.on ? 1 : 0], x, y - 3); if (e.on && t % 40 < 20) { ctx.globalAlpha = 0.5 - (t % 40) / 40; ctx.strokeStyle = '#8dffb0'; ctx.beginPath(); ctx.arc(x - cx, y - 28 - cy, 8 + (t % 40) * 0.8, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } break;
       case 'goal': this.drawGoal(ctx, e, w); break;
-      case 'sign': this.sprite(ctx, S.sign[0], x, y); if (e.near > 0) this.bubble(this.ui, fill(e.get('text'), this.device), (x - cx) * U, (y - 44 - cy) * U, e.near); break;
+      case 'sign': this.sprite(ctx, S.sign[0], x, y); this.signBubble(e, x, y); break;
       case 'spring': this.sprite(ctx, S.spring[e.fire > 8 ? 1 : 0], e.x + Math.sin(e.a) * 1, e.y - Math.cos(e.a) * 1 - (Math.abs(Math.cos(e.a)) > 0.9 ? 11 : 0), { rot: e.a }); break;
-      case 'booster': this.sprite(ctx, S.booster[(t >> 2) % 4], e.x + Math.sin(e.angle) * 4, e.y - Math.cos(e.angle) * 4, { rot: e.angle, flip: +e.get('dir') < 0 }); break;
+      case 'booster': this.sprite(ctx, S.booster[(t >> 2) % 4], e.x + Math.sin(e.angle) * 4, e.y - Math.cos(e.angle) * 4 * e.g, { rot: e.angle, flip: +e.get('dir') < 0, up: e.g < 0 }); break;
+      case 'hoop': this.drawHoop(ctx, e, 0); break;
+      case 'portal': this.sprite(ctx, S.portal[(e.link + (e.partner && e.partner.x < e.x ? 1 : 0)) % 2][(t >> 2) % 6], e.x, e.y, { rot: e.a - Math.PI / 2 }); if (e.cool > 30) { ctx.globalAlpha = (e.cool - 30) / 15; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(e.x - cx, e.y - cy, 24, 50, e.a - Math.PI / 2, 0, 7); ctx.fill(); ctx.globalAlpha = 1; } break;
+      case 'flip': this.drawFlip(ctx, e, t); break;
+      case 'toggle': this.sprite(ctx, S.toggle[e.get('sets') === 'swap' ? (w.color === 'cyan' ? 'amber' : 'cyan') : e.get('sets')][e.hit > 12 ? 1 : 0], e.x, e.y + (e.homing ? Math.round(Math.sin(t * 0.05 + e.x) * 2) : 0)); if (!e.homing && !e.hit) { ctx.globalAlpha = 0.45; ctx.fillStyle = '#0b0818'; ctx.beginPath(); ctx.arc(e.x - cx, e.y - cy, 20, 0, 7); ctx.fill(); ctx.globalAlpha = 1; } break;
+      case 'colorblock': this.drawColorBlock(ctx, e, t); break;
+      case 'mace': this.drawMace(ctx, e, t + this.alpha - 1); break;
+      case 'magnet': if (e.on) for (let q = 0; q < 3; q++) { const r = 250 - mod(t * 4 + q * 80, 240); ctx.globalAlpha = 0.32 * (1 - r / 260); ctx.strokeStyle = '#9af4ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x - cx, y - cy, r, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } this.sprite(ctx, S.magnet[(e.on ? 2 : 0) + ((t >> 2) % 2)], x, y + 2, { flip: e.dir < 0, flash, rot: e.on ? Math.sin(t * 0.5) * 0.06 : 0 }); break;
+      case 'lodestar': if (e.state !== 'sleep') this.drawLodestar(ctx, e, x, y, w, flash); break;
       case 'cannon': { const r = e.held ? Math.sin(t * 1.4) * 1.4 : 0, k = e.kick * 0.9; this.sprite(ctx, S.cannonBase[0], e.x, e.y + 26); this.sprite(ctx, S.cannon[0], e.x - Math.sin(e.a) * k + r, e.y + Math.cos(e.a) * k, { rot: e.a }); break; }
       case 'bumper': this.sprite(ctx, S.bumper[e.hit > 6 ? 1 : 0], e.x, e.y + Math.round(Math.sin(t * 0.05 + e.x) * 2)); break;
       case 'lightning': this.drawLightning(ctx, e, t); break;
@@ -303,8 +363,8 @@ export class Renderer {
       case 'spikes': this.drawSpikes(ctx, e); break;
       case 'laser': this.drawLaser(ctx, e, t); break;
       case 'meteor': for (const r of e.rocks) { if (r.warn > 0) { if (r.warn % 10 < 6) { ctx.fillStyle = '#ff5a36'; ctx.fillRect(r.x - cx - 12, r.ey - cy - 2, 24, 2); text(ctx, '!', r.x - cx, r.ey - cy - 18, '#ffe23a', { align: 0.5, scale: 2, shadow: '#5a0a18' }); } } else { ctx.fillStyle = '#ff7a3a88'; ctx.fillRect(r.x - cx - 6, r.y - cy - 44, 12, 34); ctx.fillStyle = '#ffd08a88'; ctx.fillRect(r.x - cx - 3, r.y - cy - 34, 6, 26); this.sprite(ctx, S.rock[(t >> 2) % 4], r.x, r.y); } } break;
-      case 'skitter': this.sprite(ctx, S.skitter[(t >> (e.state === 'rush' ? 1 : 3)) % 4], x + (e.state === 'wind' ? (t % 4 < 2 ? 1 : -1) : 0), y - 3, { flip: e.dir < 0, rot: e.angle, flash: flash || (e.state === 'wind' && t % 8 < 3) }); break;
-      case 'urchin': this.sprite(ctx, S.urchin[(t >> 3) % 4], x, y - 3, { flip: e.dir < 0, rot: e.angle, flash }); break;
+      case 'skitter': this.sprite(ctx, S.skitter[(t >> (e.state === 'rush' ? 1 : 3)) % 4], x + (e.state === 'wind' ? (t % 4 < 2 ? 1 : -1) : 0), y - 3 * e.g, { flip: e.dir < 0, rot: e.angle, up: e.g < 0, flash: flash || (e.state === 'wind' && t % 8 < 3) }); break;
+      case 'urchin': this.sprite(ctx, S.urchin[(t >> 3) % 4], x, y - 3 * e.g, { flip: e.dir < 0, rot: e.angle, up: e.g < 0, flash }); break;
       case 'gazer': { this.sprite(ctx, S.gazer[(t >> 2) % 3], x, y + 3, { flash }); const p = w.player, a = Math.atan2(p.y - e.y, p.x - e.x), r = e.charge > 0 ? 5 + (e.charge % 6 < 3 ? 1 : 0) : 5, ex = Math.round(x - cx + Math.cos(a) * 5), ey = Math.round(y - cy + Math.sin(a) * 5); ctx.fillStyle = e.charge > 0 ? '#ff3b3b' : '#7a1fb0'; ctx.fillRect(ex - r + 1, ey - r + 2, r * 2 - 2, r * 2 - 4); ctx.fillRect(ex - r + 2, ey - r + 1, r * 2 - 4, r * 2 - 2); ctx.fillStyle = '#0b0818'; ctx.fillRect(ex - 2, ey - 2, 4, 4); ctx.fillStyle = '#fff'; ctx.fillRect(ex - 3, ey - 3, 2, 2); break; }
       case 'bat': this.sprite(ctx, S.bat[e.state === 'swoop' && e.vy > 1 ? 3 : (t >> 2) % 4], x, y, { flip: e.dir > 0, flash }); break;
       case 'turret': this.sprite(ctx, S.barrel[0], x + Math.cos(e.aim) * (13 - (e.recoil ?? 0) * 0.6), y + Math.sin(e.aim) * (13 - (e.recoil ?? 0) * 0.6), { rot: e.aim, flash }); this.sprite(ctx, S.turret[0], x, y, { rot: e.up > 0 ? Math.PI : e.angle ?? 0, flash }); break;
@@ -330,6 +390,52 @@ export class Renderer {
     this.sprite(ctx, this.S.tempest[(t >> (e.phase2 ? 1 : 2)) % 4], x + (e.state === 'dying' ? (hash2(t, 9) - 0.5) * 10 : 0), y + 6, { flash, rot: e.state === 'sweep' && e.t > 52 ? -e.side * 0.22 : Math.sin(t * 0.04) * 0.04 });
     if (e.eye > 0.1) { const p = w.player, a = Math.atan2(p.y - e.y, p.x - e.x); this.sprite(ctx, this.S.tempestEye[0], x + Math.cos(a) * 7, y + Math.sin(a) * 7, { flash: e.phase2 && t % 20 < 4 }); }
     if (e.state === 'bolts' && t % 6 < 3) for (let i = 0; i < 4; i++) { const a = hash2(t >> 1, i) * TAU; ctx.fillStyle = i % 2 ? '#ffe98a' : '#ffffff'; ctx.fillRect(Math.round(x - cx + Math.cos(a) * 52), Math.round(y - cy + Math.sin(a) * 46), 6, 2); }
+  }
+
+  drawLodestar(ctx, e, x, y, w, flash) {
+    const t = w.frame, cx = this.cx, cy = this.cy, X = Math.round(x - cx), Y = Math.round(y - cy), high = e.floor - e.get('ceiling') - cy, low = e.floor - cy, up = e.to < 0;
+    if (e.state === 'sweep' && e.t < 52 && t % 8 < 5) { ctx.globalAlpha = 0.32; ctx.fillStyle = '#ff3b3b'; ctx.fillRect(e.x0 - cx, e.lane - 34 - cy, e.x1 - e.x0, 68); ctx.globalAlpha = 1; }
+    if (e.state === 'flip' && e.charge > 0) { // arrows run towards the side everything is about to fall to
+      ctx.fillStyle = up ? '#b48cff' : '#5af0c0'; const n = 15, k = e.charge;
+      for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) { const v = mod(t * (2 + k * 5) + i * 53 + q * 140, low - high), yy = up ? low - v : high + v, xx = e.x0 - cx + ((i + 0.5) / n) * (e.x1 - e.x0); ctx.globalAlpha = 0.25 + 0.5 * k; for (let j = 0; j < 6; j++) ctx.fillRect(Math.round(xx) - j, Math.round(yy) + (up ? j : -j), j * 2 + 2, 2); }
+      ctx.globalAlpha = 1; for (let i = 0; i < 3; i++) { const r = 110 * (1 - mod(t * 0.03 + i / 3, 1)) + 30; ctx.globalAlpha = 0.6 * k; ctx.strokeStyle = up ? '#d8c4ff' : '#a8ffe4'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.stroke(); } ctx.globalAlpha = 1;
+    }
+    const spin = e.state === 'ring' ? e.t * 0.09 : e.state === 'flip' ? e.charge * Math.PI : e.state === 'sweep' && e.t > 52 ? -e.side * e.t * 0.2 : Math.sin(t * 0.03) * 0.12;
+    this.sprite(ctx, this.S.lodestar[(t >> (e.phase2 ? 1 : 2)) % 4], x + (e.state === 'dying' ? (hash2(t, 9) - 0.5) * 10 : 0), y, { flash, rot: spin });
+    if (e.eye > 0.1) { const p = w.player, a = Math.atan2(p.y - e.y, p.x - e.x); this.sprite(ctx, this.S.lodestarEye[0], x + Math.cos(a) * 8, y + Math.sin(a) * 8, { flash: e.phase2 && t % 20 < 4 }); }
+  }
+
+  /** The far half goes behind Flash, the near half in front of him. */
+  drawHoop(ctx, e, near) {
+    const k = e.cool > 30 ? (e.cool - 30) / 10 : 0, bob = Math.sin(this.t * 0.06 + e.x) * 2;
+    if (e.cool > 0 && e.cool < 30) ctx.globalAlpha = 0.45;
+    this.sprite(ctx, this.S.hoop[near][(this.t >> 2) % 4], e.x + Math.sin(e.a) * (bob + k * 8), e.y - Math.cos(e.a) * (bob + k * 8), { rot: e.a, flash: k > 0.4 }); ctx.globalAlpha = 1;
+  }
+
+  /** A curtain of arrows between two emitters. They run the way things fall behind the gate. */
+  drawFlip(ctx, e, t) {
+    const up = e.get('right') === 'up', x = Math.round(e.x - this.cx), y0 = Math.round(e.y - e.hh - this.cy), y1 = Math.round(e.y + e.hh - this.cy), h = y1 - y0, [c, l] = up ? ['#8a5cf0', '#d8c4ff'] : ['#1fbf92', '#a8ffe4'], hot = e.fire / 24;
+    const g = ctx.createLinearGradient(x - 26, 0, x + 26, 0); g.addColorStop(0, c + '00'); g.addColorStop(0.5, c + 'b0'); g.addColorStop(1, c + '00'); ctx.fillStyle = g; ctx.globalAlpha = 0.75 + hot * 0.25; ctx.fillRect(x - 26, y0, 52, h);
+    ctx.fillStyle = hot > 0.3 ? '#ffffff' : l; ctx.globalAlpha = 0.9; ctx.fillRect(x - 1, y0, 2, h);
+    for (let q = 0; q < h; q += 34) { const v = mod(q + (up ? -1 : 1) * t * 2.4, h), a = Math.min(1, v / 30, (h - v) / 30); ctx.globalAlpha = clamp(a, 0, 1); for (let j = 0; j < 8; j++) { const yy = Math.round(y0 + v + (up ? j : -j)); ctx.fillRect(x - j - 3, yy, 4, 2); ctx.fillRect(x + j - 1, yy, 4, 2); } }
+    ctx.globalAlpha = 1; this.sprite(ctx, this.S.flipEnd[up ? 1 : 0], e.x, e.y + e.hh - 6); this.sprite(ctx, this.S.flipEnd[up ? 1 : 0], e.x, e.y - e.hh + 6, { up: true });
+  }
+
+  drawColorBlock(ctx, e, t) {
+    const [d, m, l] = e.get('color') === 'cyan' ? ['#0b5f86', '#22d3ee', '#d8fbff'] : ['#8a4a06', '#ffa92e', '#fff0c0'], w = e.hw * 2, h = e.hh * 2, x = Math.round(e.x - e.hw - this.cx), y = Math.round(e.y - this.cy), k = e.k;
+    if (x > this.vw || x + w < 0) return;
+    if (k < 1) { ctx.fillStyle = m; ctx.globalAlpha = 0.75 * (1 - k); for (let q = 0; q < w; q += 12) { ctx.fillRect(x + q, y, Math.min(6, w - q), 2); ctx.fillRect(x + q, y + h - 2, Math.min(6, w - q), 2); } for (let q = 0; q < h; q += 12) { ctx.fillRect(x, y + q, 2, Math.min(6, h - q)); ctx.fillRect(x + w - 2, y + q, 2, Math.min(6, h - q)); } ctx.globalAlpha = 0.1 * (1 - k); ctx.fillRect(x, y, w, h); }
+    if (k > 0) {
+      ctx.globalAlpha = k; ctx.fillStyle = '#0b0818'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2); ctx.fillStyle = d; ctx.fillRect(x, y, w, h); ctx.fillStyle = m; for (let q = 0; q < w; q += 24) for (let r = 0; r < h; r += 24) { const W2 = Math.min(24, w - q) - 4, H2 = Math.min(24, h - r) - 4; if (W2 > 0 && H2 > 0) ctx.fillRect(x + q + 2, y + r + 2, W2, H2); }
+      ctx.fillStyle = l; ctx.fillRect(x, y, w, 2); for (let q = 0; q < w; q += 24) ctx.fillRect(x + q + 4, y + 5, Math.min(7, w - q - 6), 2); ctx.globalAlpha = 0.3 * k; const s = mod(t * 3 + e.x, w + 220) - 60; if (s > -30 && s < w) ctx.fillRect(x + Math.max(0, s), y, Math.min(26, w - s, s + 26), h);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawMace(ctx, e, f) {
+    const x = e.x - this.cx, y = e.y - this.cy;
+    for (let i = 0; i < e.get('arms'); i++) { const [bx, by] = e.ball(i, f), n = Math.floor(e.l / 13); for (let q = 1; q < n; q++) { const X = Math.round(x + ((bx - e.x) * q) / n), Y = Math.round(y + ((by - e.y) * q) / n); ctx.fillStyle = '#0b0818'; ctx.fillRect(X - 4, Y - 4, 8, 8); ctx.fillStyle = q % 2 ? '#b9c7d6' : '#7c8ca1'; ctx.fillRect(X - 3, Y - 3, 6, 6); ctx.fillStyle = '#465368'; ctx.fillRect(X - 1, Y - 1, 3, 3); } this.sprite(ctx, this.S.mace[0], bx, by, { rot: f * 0.04 }); }
+    this.sprite(ctx, this.S.pivot[0], e.x, e.y);
   }
 
   /** A column that crackles while it charges and then strikes. Also drawn for strikes called by a boss. */
@@ -368,6 +474,7 @@ export class Renderer {
     this.sprite(ctx, this.S.goal[(t >> 3) % 4], e.x, e.y - 6);
   }
 
+  signBubble(e, x, y) { if (e.near > 0) this.bubble(this.ui, fill(e.get('text'), this.device), (x - this.cx) * U, (y - 44 - this.cy) * U, e.near); }
   bubble(ctx, s, x, y, k) {
     const words = s.split(' '), lines = ['']; for (const q of words) { const l = lines[lines.length - 1]; if ((l + ' ' + q).length > 26) lines.push(q); else lines[lines.length - 1] = l ? l + ' ' + q : q; }
     const w = Math.max(...lines.map((l) => l.length)) * 6 + 13, h = lines.length * 11 + 9; x = clamp(Math.round(x - w / 2), 4, UI_W - w - 4); y = Math.max(4, Math.round(y - h + (1 - k) * 8));
@@ -419,7 +526,7 @@ export class Renderer {
   }
 
   drawTide(ctx, e) {
-    if (!e.active) return; if (e.get('look') === 'storm') return this.drawStormWall(ctx, e); const x = Math.round(e.wall - this.cx), t = this.t; if (x < -40) { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t * 0.3); for (let y = 0; y < H; y += 12) { ctx.fillStyle = hash2(y, t >> 2) > 0.5 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(0, y, 2 + hash2(y, t >> 2, 3) * 8, 9); } ctx.globalAlpha = 1; return; }
+    if (!e.active) return; if (e.get('look') === 'storm') return this.drawStormWall(ctx, e); if (e.get('look') === 'stampede') return drawStampede(this, ctx, e); const x = Math.round(e.wall - this.cx), t = this.t; if (x < -40) { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t * 0.3); for (let y = 0; y < H; y += 12) { ctx.fillStyle = hash2(y, t >> 2) > 0.5 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(0, y, 2 + hash2(y, t >> 2, 3) * 8, 9); } ctx.globalAlpha = 1; return; }
     ctx.globalAlpha = e.over ? clamp(1 - e.fadeT / 90, 0, 1) : 1;
     for (let y = 0; y < H; y += 8) { const o = Math.round((hash2(y >> 3, t >> 2, 1) - 0.4) * 46 + Math.sin(y * 0.05 + t * 0.1) * 12); ctx.fillStyle = '#07030f'; ctx.fillRect(0, y, Math.max(0, x + o), 8); ctx.fillStyle = '#ff3df0'; ctx.fillRect(x + o, y, 6, 8); ctx.fillStyle = '#41f0ff'; ctx.fillRect(x + o + 6, y + 2, 3, 4); if (hash2(y, t >> 3, 2) > 0.75) { ctx.fillStyle = '#5a1470'; ctx.fillRect(Math.max(0, x + o - 90 + hash2(y, t >> 3) * 60), y, 26, 4); } }
     if (x > 90) for (let i = 0; i < 5; i++) { const ex = x - 60 - (i * 70) % 210, ey = 80 + i * 92 + Math.sin(t * 0.05 + i) * 14; if (ex > -20 && mod(t + i * 37, 130) > 9) { ctx.fillStyle = '#f2d8ff'; ctx.fillRect(ex - 14, ey - 4, 28, 9); ctx.fillRect(ex - 9, ey - 7, 18, 15); ctx.fillStyle = '#ff2a3a'; ctx.fillRect(ex - 1, ey - 5, 9, 11); ctx.fillStyle = '#07030f'; ctx.fillRect(ex + 2, ey - 4, 3, 9); } }
@@ -441,20 +548,21 @@ export class Renderer {
   tintedSheet(left, color) { const k = (left ? 'l' : 'r') + color; if (!this.tinted[k]) { const src = left ? this.sheets.left : this.sheets.right, c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const q = c.getContext('2d'); q.drawImage(src, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = color; q.fillRect(0, 0, c.width, c.height); this.tinted[k] = c; } return this.tinted[k]; }
 
   /** One cell of the sheet, planted at a body centre. Also used by the Animation Lab. */
-  drawCell(ctx, sheet, cell, x, y, { left = false, angle = 0, grounded = true, hr = 29, offset = [0, 0] } = {}) {
+  drawCell(ctx, sheet, cell, x, y, { left = false, angle = 0, grounded = true, hr = 29, offset = [0, 0], up = false } = {}) {
     const s = this.animData.sheet, c = s.cell, ax = left ? c - s.anchorX : s.anchorX;
-    ctx.save(); ctx.translate(Math.round(x), Math.round(y)); if (angle) ctx.rotate(angle);
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y)); if (up) ctx.scale(1, -1); if (angle) ctx.rotate(angle);
     ctx.drawImage(sheet, (cell % s.cols) * c, Math.floor(cell / s.cols) * c, c, c, Math.round(-ax + (left ? -offset[0] : offset[0])), Math.round((grounded ? hr - s.footY : -s.centerY) + offset[1]), c, c);
     ctx.restore();
   }
 
   drawPlayer(ctx, w) {
     const p = w.player, x = lerp(p.px, p.x, this.alpha) - this.cx, y = lerp(p.py, p.y, this.alpha) - this.cy, left = (p.facing < 0) !== p.anim.flip, grounded = p.grounded || p.mode === 'grind';
-    for (const g of this.fx.ghosts) { ctx.globalAlpha = (g.life / g.max) * 0.5; this.drawCell(ctx, this.tintedSheet(g.left, GHOSTS[g.gold ? 1 : 0]), g.cell, g.x - this.cx, g.y - this.cy, { left: g.left, angle: g.a, grounded: g.grounded, hr: g.hr }); }
+    for (const g of this.fx.ghosts) { ctx.globalAlpha = (g.life / g.max) * 0.5; this.drawCell(ctx, this.tintedSheet(g.left, GHOSTS[g.gold ? 1 : 0]), g.cell, g.x - this.cx, g.y - this.cy, { left: g.left, angle: g.a, grounded: g.grounded, hr: g.hr, up: g.up }); }
     ctx.globalAlpha = 1;
-    if (p.mode === 'held' || (p.invuln > 0 && w.frame % 6 < 3 && p.mode === 'free')) return;
+    if ((p.mode === 'held' && !p.hang) || (p.invuln > 0 && w.frame % 6 < 3 && p.mode === 'free')) return;
     // ease the body into place when its height changes, so curling up never pops
-    this.drawCell(ctx, left ? this.sheets.left : this.sheets.right, p.anim.cell, x, y, { left, angle: p.visAngle, grounded, hr: p.hr, offset: p.anim.offset });
+    const seat = drawMount(this, ctx, p, w, x, y, p.facing < 0);
+    this.drawCell(ctx, left ? this.sheets.left : this.sheets.right, p.anim.cell, seat?.[0] ?? x, seat?.[1] ?? y, { left, angle: p.visAngle, grounded, hr: p.hr, offset: p.anim.offset, up: p.grav < 0 });
     if (p.slash > 6 && p.slash < 19) { const k = (19 - p.slash) / 13, d = p.facing; ctx.lineWidth = 5 * (1 - k) + 1; for (const [c, o] of [['#ff3b3b', 0], ['#fff0d8', 2]]) { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(x + d * 8, y - 2, 40 - o, d > 0 ? -1.9 + k * 1.2 : Math.PI + 1.9 - k * 1.2, d > 0 ? -1.2 + k * 2.4 : Math.PI + 1.2 - k * 2.4, d < 0); ctx.stroke(); } }
     if (p.shield) { ctx.globalAlpha = 0.14 + 0.05 * Math.sin(w.frame * 0.15); ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.fill(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#9af4ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
     // homing reticle
@@ -478,19 +586,23 @@ export class Renderer {
 
   // ---- HUD --------------------------------------------------------------------------
 
-  drawHud(ctx, w, card) {
-    const W = UI_W, H = UI_H, p = w.player, sh = '#141030', sec = Math.floor(w.time / 60), t = w.frame;
+  drawHud(ctx, w, card, run) {
+    const W = UI_W, H = UI_H, p = w.player, sh = '#141030', t = w.frame;
     ctx.drawImage(this.S.volt[(t >> 3) % 8], 10, 8); text(ctx, String(p.volts), 34, 11, p.volts === 0 && t % 40 < 20 ? '#ff5a5a' : '#ffffff', { scale: 2, shadow: sh });
-    text(ctx, 'TIME', 12, 34, '#ffe23a', { shadow: sh }); text(ctx, `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}.${String(Math.floor(((w.time % 60) * 100) / 60)).padStart(2, '0')}`, 42, 34, '#ffffff', { shadow: sh });
+    text(ctx, 'TIME', 12, 34, '#ffe23a', { shadow: sh }); text(ctx, clock(w.time, true), 42, 34, '#ffffff', { shadow: sh });
+    if (run) { // time attack: the time to beat, and how far ahead or behind Flash was at the last checkpoint
+      text(ctx, 'BEST', 12, 46, '#9af4ff', { shadow: sh }); text(ctx, run.record ? clock(run.record.time, true) : '-:--.--', 42, 46, '#ffffff', { shadow: sh });
+      const s = run.last, age = s ? w.frame - s.frame : 999; if (age < 150) { ctx.globalAlpha = Math.min(1, (150 - age) / 20); text(ctx, clock(s.time, true), W / 2, 40, '#ffffff', { align: 0.5, scale: 2, shadow: sh }); if (s.diff !== null) text(ctx, gapText(s.diff), W / 2, 60, s.diff <= 0 ? '#8dffb0' : '#ff9a7a', { align: 0.5, scale: 2, shadow: sh }); ctx.globalAlpha = 1; }
+    }
     text(ctx, String(w.stats.score).padStart(7, '0'), W - 12, 11, '#ffffff', { align: 1, scale: 2, shadow: sh });
     const c = w.corruption, integ = Math.max(0, Math.round(100 - c * 100)), j = c > 0.4 && hash2(t >> 3, 4) < c * 0.3 ? 1 : 0;
-    text(ctx, 'CITY INTEGRITY', W - 12 - 28 + j, 34, integ > 60 ? '#9af4ff' : integ > 25 ? '#ffc52e' : '#ff5a5a', { align: 1, shadow: sh }); text(ctx, integ + '%', W - 12, 34, '#ffffff', { align: 1, shadow: sh });
+    text(ctx, isWild(this.theme(this.cx + VW / 2)) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', W - 12 - 28 + j, 34, integ > 60 ? '#9af4ff' : integ > 25 ? '#ffc52e' : '#ff5a5a', { align: 1, shadow: sh }); text(ctx, integ + '%', W - 12, 34, '#ffffff', { align: 1, shadow: sh });
     ctx.fillStyle = sh; ctx.fillRect(W - 119, 44, 108, 6); for (let i = 0; i < 21; i++) { ctx.fillStyle = i < integ / 4.76 ? (integ > 60 ? '#22d3ee' : integ > 25 ? '#ffc52e' : '#ff3b3b') : '#2a2347'; ctx.fillRect(W - 117 + i * 5, 45 + (j && i % 4 === 0 ? 1 : 0), 4, 4); }
     // speed
     const v = p.mode === 'grind' ? Math.abs(p.gsp) : p.speed, n = Math.round((v / 27) * 24); ctx.fillStyle = sh; ctx.fillRect(10, H - 18, 124, 8); for (let i = 0; i < 24; i++) { ctx.fillStyle = i < n ? (i > 18 ? '#ff3df0' : i > 10 ? '#ffc52e' : '#22d3ee') : '#2a234799'; ctx.fillRect(12 + i * 5, H - 16, 4, 4); }
     if (p.overdrive > 0 && (p.overdrive > 90 || t % 10 < 5)) text(ctx, 'OVERDRIVE', 140, H - 18, '#ffc52e', { shadow: sh });
     if (w.boss) this.bossMarker(ctx, w.boss, w.frame);
-    if (w.boss) { const b = w.boss, bw = 260, x = (W - bw) / 2; text(ctx, b.title, W / 2, H - 34, b.type === 'tempest' ? '#ffe07a' : '#ff7ad8', { align: 0.5, shadow: sh }); ctx.fillStyle = sh; ctx.fillRect(x - 2, H - 24, bw + 4, 10); ctx.fillStyle = b.flash % 6 > 2 ? '#ffffff' : '#ff3b3b'; ctx.fillRect(x, H - 22, bw * Math.max(0, b.hp / b.maxHp), 6); }
+    if (w.boss) { const b = w.boss, bw = 260, x = (W - bw) / 2; text(ctx, b.title, W / 2, H - 34, { tempest: '#ffe07a', lodestar: '#c8a8ff', tusker: '#ffc08a', gravelmaw: '#f0d0a0' }[b.type] ?? '#ff7ad8', { align: 0.5, shadow: sh }); ctx.fillStyle = sh; ctx.fillRect(x - 2, H - 24, bw + 4, 10); ctx.fillStyle = b.flash % 6 > 2 ? '#ffffff' : '#ff3b3b'; ctx.fillRect(x, H - 22, bw * Math.max(0, b.hp / b.maxHp), 6); }
     // zone card
     const age = w.zoneT ? w.frame - w.zoneT : w.frame, z = w.level.zones[w.zone];
     if (card && age < 170 && z?.name) { const k = age < 16 ? age / 16 : age > 145 ? (170 - age) / 25 : 1, y = 92, off = (1 - k) * -W; ctx.globalAlpha = 0.82; ctx.fillStyle = '#0b0818'; ctx.fillRect(off, y, W, 46); ctx.globalAlpha = 1; ctx.fillStyle = css(this.themes[z.theme]?.glow ?? '#22d3ee'); ctx.fillRect(off, y, W, 2); ctx.fillRect(-off, y + 44, W, 2); text(ctx, z.name, W / 2 + off, y + 11, '#ffffff', { align: 0.5, scale: 3 }); if (!w.zoneT && w.level.subtitle) text(ctx, w.level.subtitle, W / 2 - off, y + 52, '#ffe23a', { align: 0.5, shadow: sh }); }
@@ -504,9 +616,9 @@ export class Renderer {
     for (const c of w.col.dynamic) if (c.enabled) for (const s of c.segments) L(s.x1 + c.x, s.y1 + c.y, s.x2 + c.x, s.y2 + c.y, '#ffa040', 2);
     for (const e of w.entities) { if (e.type === 'volt') continue; const b = e.box; if (b.x > cx + W || b.x + b.w < cx || b.y > cy + H || b.y + b.h < cy) continue; ctx.strokeStyle = e.fight ? '#ff3b3b' : '#8dffb0'; ctx.lineWidth = 1; ctx.strokeRect(b.x - cx + 0.5, b.y - cy + 0.5, b.w, b.h); }
     const b = p.box; ctx.strokeStyle = '#22d3ee'; ctx.strokeRect(b.x - cx, b.y - cy, b.w, b.h); const sb = p.slashBox; if (sb) { ctx.strokeStyle = '#ff3b3b'; ctx.strokeRect(sb.x - cx, sb.y - cy, sb.w, sb.h); }
-    const c = Math.cos(p.angle), s = Math.sin(p.angle); for (const o of [0, p.wr - 2, 2 - p.wr]) L(p.x + c * o, p.y + s * o, p.x + c * o - s * (p.hr + 10), p.y + s * o + c * (p.hr + 10), o ? '#5affa0' : '#ffe23a'); L(p.x, p.y, p.x + c * p.wr, p.y + s * p.wr, '#ff8bd1'); L(p.x, p.y, p.x - c * p.wr, p.y - s * p.wr, '#ff8bd1');
+    const c = Math.cos(p.angle), s = Math.sin(p.angle); for (const o of [0, p.wr - 2, 2 - p.wr]) L(p.x + c * o, p.y + s * o, p.x + c * o - s * (p.hr + 10) * p.grav, p.y + s * o + c * (p.hr + 10) * p.grav, o ? '#5affa0' : '#ffe23a'); L(p.x, p.y, p.x + c * p.wr, p.y + s * p.wr, '#ff8bd1'); L(p.x, p.y, p.x - c * p.wr, p.y - s * p.wr, '#ff8bd1');
     const vx = p.x - p.px, vy = p.y - p.py; L(p.x, p.y, p.x + vx * 6, p.y + vy * 6, '#ff3df0', 2); ctx.fillStyle = '#fff'; ctx.fillRect(p.x - cx - 1, p.y - cy - 1, 3, 3);
-    const ky = w.killY(p.x); L(cx, ky, cx + W, ky, '#ff0000', 2);
+    const ky = p.grav > 0 ? w.killY(p.x) : w.killTop(p.x); L(cx, ky, cx + W, ky, '#ff0000', 2);
   }
 }
 export { DECOR };

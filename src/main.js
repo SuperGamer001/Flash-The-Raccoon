@@ -7,7 +7,8 @@ import { zoneIndexAt, normalizeLevel } from './game/level.js';
 import { toolNumber } from './core/hints.js';
 import { VIEW_W, VIEW_H } from './game/camera.js';
 import { UI_W, UI_H } from './render/text.js';
-import { drawTitle, drawPause, drawResults, drawControls, drawLevels, drawOptions } from './render/screens.js';
+import { readSave, eraseProgress, Run } from './game/save.js';
+import { drawTitle, drawPause, drawResults, drawControls, drawChallenge, drawTag, drawLevels, drawOptions, drawReset } from './render/screens.js';
 import { Splash } from './render/splash.js';
 import { Audio } from './audio/audio.js';
 import { DevPanel } from './tools/dev-panel.js';
@@ -22,9 +23,10 @@ class App {
     this.ready = false; this.screen = 'title'; this.menu = 0; this.t = 0;
     this.speed = 1; this.paused = false; this.stepOnce = false; this.overlay = false; this.acc = 0; this.last = 0;
     this.tool = null; this.manual = !!window.ftr?.driven;
-    this.devMode = !!window.ftr?.dev; this.version = window.ftr?.version ?? '0'; // dev mode: npm run dev
+    this.devMode = !!window.ftr?.dev; this.version = (window.ftr?.version ?? '0').replace(/^(\d+\.\d+)\.0$/, '$1'); // 0.1.0 is called V0.1
+    // dev mode: npm run dev
     this.hits = []; this.press = null; this.nudge = 0; // what the mouse can press on the current menu
-    this.settings = { glitch: true, music: 7, sound: 8, muted: false, best: {}, ...JSON.parse(localStorage.getItem('ftr') ?? '{}') };
+    this.settings = readSave(localStorage.getItem('ftr')); this.mode = null; this.run = null; // mode: 'campaign', 'attack', or null for anything started from a tool
   }
 
   async boot() {
@@ -32,10 +34,11 @@ class App {
     this.campaign = await Promise.all(campaign.levels.map(async (file) => ({ file, level: normalizeLevel(await json('data/levels/' + file)) }))); const { file: levelName, level } = this.campaign[0];
     const [right, left] = await Promise.all([image(animations.sheet.right), image(animations.sheet.left)]);
     Object.assign(this, { physics, animations, themes, level, levelName, sheets: { left, right } });
+    this.stock = JSON.stringify(physics); // records only count with the physics of the game itself
     this.canvas = $('screen');
     this.renderer = new Renderer(this.canvas, { themes, animations, sheets: this.sheets });
-    this.renderer.glitchFx = this.settings.glitch;
     this.audio = new Audio({ music, sounds }); this.applySettings(false);
+    window.ftr?.onFullscreen((on) => { if (this.settings.fullscreen === on) return; this.settings.fullscreen = on; this.applySettings(); }); if (this.settings.fullscreen) window.ftr?.fullscreen(true);
     if (!this.manual) this.audio.start(); // scripted runs stay silent unless they ask
     this.input = new DeviceInput(window); this.pad = new Pad();
     this.panel = new DevPanel(this, $('dev'));
@@ -52,7 +55,7 @@ class App {
     requestAnimationFrame((t) => this.tick(t));
   }
 
-  applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) localStorage.setItem('ftr', JSON.stringify(s)); }
+  applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; this.renderer.skyLight = s.light; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) localStorage.setItem('ftr', JSON.stringify(s)); }
 
   /** As large as fits, in real screen pixels; a whole scale when one is close, so pixels stay square. */
   fit() {
@@ -63,28 +66,28 @@ class App {
 
   // ---- sessions ---------------------------------------------------------------
 
-  start(level = this.level, { start = null, name = this.levelName, from = 'title' } = {}) {
-    this.level = level; this.levelName = name; this.returnTo = from;
+  start(level = this.level, { start = null, name = this.levelName, from = 'title', mode = null } = {}) {
+    this.level = level; this.levelName = name; this.returnTo = from; this.mode = mode;
     this.session = { level, start, seed: (Math.random() * 1e9) | 0 };
     if (this.manual) this.session.seed = 1;
     this.begin();
   }
   begin() {
-    const { level, start, seed } = this.session;
-    this.world = new World(level, { physics: this.physics, animations: this.animations, start, seed });
+    const { level, start, seed } = this.session, attack = this.mode === 'attack';
+    this.world = new World(level, { physics: this.physics, animations: this.animations, start, seed, realTime: attack }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
     this.renderer.setLevel(this.world.level); this.renderer.warm();
     for (const s of new Set([...Audio.songsIn(this.world.level), ...this.world.entities.map((e) => e.song).filter(Boolean)])) this.audio.prepare(s);
-    this.inputs = []; this.devLog = []; this.tuned = false;
+    this.inputs = []; this.devLog = []; this.tuned = false; this.slowed = false;
     this.screen = 'play'; this.paused = false; this.acc = 0; this.input.clear();
   }
-  /** Play a campaign level by its place in data/campaign.json. */
-  async playLevel(i) { if (!this.unlocked(i)) return; const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file }); }
+  /** Play a campaign level by its place in data/campaign.json. The campaign starts at 0 and goes on from there; time attack takes any open level. */
+  async playLevel(i, mode = 'campaign') { if (!this.unlocked(i)) return; const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file, mode }); }
   /** A level opens once the one before it has been finished. In dev mode every level is open. */
   beaten(i) { return i < 0 || !!this.settings.best[this.campaign[i].file]; }
   unlocked(i) { return this.devMode || this.beaten(i - 1); }
-  get campaignIndex() { return this.fromTool ? -1 : this.campaign.findIndex((c) => c.file === this.levelName); }
+  get campaignIndex() { return this.fromTool || this.mode === 'attack' ? -1 : this.campaign.findIndex((c) => c.file === this.levelName); }
   toTitle(screen = 'title') {
-    this.screen = screen; this.menu = 0; this.world = null; this.audio.song('title');
+    this.screen = screen; this.menu = 0; this.world = null; this.run = null; this.mode = null; this.audio.song('title');
     this.renderer.setLevel({ zones: [{ x: 0, theme: 'haven', corruption: 0 }], terrain: [], loops: [], rails: [], entities: [], decor: [] });
   }
   /** The studio logos, then the title. A key, a click or a gamepad button skips to the next one. */
@@ -163,7 +166,9 @@ class App {
     if (this.screen === 'play') return this.pause();
     if (this.screen === 'pause') { if (this.fromTool) this.leave(); else this.resume(); }
     else if (this.screen === 'options') this.back();
-    else if (this.screen === 'controls' || this.screen === 'levels') { this.screen = 'title'; this.menu = 0; }
+    else if (this.screen === 'reset') this.toOptions();
+    else if (this.screen === 'levels' || this.screen === 'tag') this.go('challenge', this.screen === 'tag' ? 1 : 0);
+    else if (this.screen === 'challenge' || this.screen === 'controls') this.go('title', this.titleRow(this.screen === 'challenge' ? 'CHALLENGE MODE' : 'CONTROLS'));
     else if (this.screen === 'results') this.leave();
     else return;
     this.audio.play('back');
@@ -174,13 +179,13 @@ class App {
     else if (this.screen === 'pause') { this.resume(); this.audio.play('back'); }
     else if (this.screen === 'splash') this.skip = true;
     else if (this.screen === 'results' && this.resultT < 100) this.resultT = Math.max(this.resultT, 99);
-    else if (this.screen !== 'options') this.choose();
+    else if (this.screen !== 'options' && this.screen !== 'reset') this.choose();
   }
   /** Do what a row of the current menu says. */
   choose(i = this.menu) {
     const it = this.items?.[i]; if (!it) return; this.menu = i;
     if (it[3]) { this.nudge = 12; this.audio.play('clang', { gain: 0.5 }); return; } // locked
-    this.audio.play(/^(BACK|QUIT)/.test(it[0]) ? 'back' : 'select'); it[1]();
+    this.audio.play(/^(BACK|QUIT|NO\b)/.test(it[0]) ? 'back' : 'select'); it[1]();
   }
   setVolume(k, v) { const s = this.settings; v = Math.max(0, Math.min(10, v)); if (s[k] === v && !s.muted) return; s[k] = v; s.muted = false; this.applySettings(); this.audio.play('move'); }
 
@@ -211,13 +216,13 @@ class App {
   tick(now) {
     requestAnimationFrame((t) => this.tick(t));
     if (this.manual || this.tool) { this.last = now; return; }
-    const dt = Math.min(100, now - (this.last || now)); this.last = now;
+    const dt = Math.min(100, now - (this.last || now)); this.last = now; if (this.screen === 'play' && this.overlay && (this.speed !== 1 || this.paused)) this.slowed = true;
     const b = this.input.system(); if (b.start) this.onStart(); else if (b.back && this.screen !== 'play') { if (this.screen === 'splash') this.skip = true; else this.goBack(); }
     this.acc += dt * (this.screen === 'play' && this.overlay ? this.speed : 1);
     let n = 0;
     while (this.acc >= STEP && n < 6) { this.acc -= STEP; n++; this.update(this.input.sample(this.screen !== 'play')); }
     if (n === 6) this.acc = 0;
-    this.audio.duck(this.screen === 'pause' || (this.screen === 'options' && this.world) ? 0.35 : 1); if (this.screen !== 'play' || (this.paused && this.overlay)) this.audio.quiet();
+    this.audio.duck(this.world && ['pause', 'options', 'reset'].includes(this.screen) ? 0.35 : 1); if (this.screen !== 'play' || (this.paused && this.overlay)) this.audio.quiet();
     this.draw(this.screen === 'play' && !(this.paused && this.overlay) ? this.acc / STEP : 1);
   }
 
@@ -226,7 +231,7 @@ class App {
     if (this.screen === 'play') {
       if (this.paused && this.overlay && !this.stepOnce) return;
       this.stepOnce = false;
-      this.inputs.push(mask); this.world.step(mask); this.renderer.fx.consume(this.world);
+      this.inputs.push(mask); this.world.step(mask); this.run?.step(this.world); this.renderer.fx.consume(this.world);
       this.audio.consume(this.world); this.audio.follow(this.world, { rain: this.renderer.wet }); if (this.renderer.thunder > 0 && --this.renderer.thunder === 0) this.audio.play('thunder', { gain: 0.8 });
       if (this.world.finished > 235) this.showResults();
       if (this.overlay && this.t % 6 === 0) this.panel.refresh();
@@ -253,22 +258,38 @@ class App {
   }
 
   showResults() {
-    const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null; this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
-    this.newBest = !this.fromTool && !this.devLog.some((d) => d.type !== 'respawn') && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
+    const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null, cheats = this.devLog.some((d) => d.type !== 'respawn'); this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
+    if (this.run) { this.newBest = false; this.opened = null; const r = (this.result = this.run.finish(this.world, !cheats && !this.tuned && !this.slowed && JSON.stringify(this.physics) === this.stock)); if (r.better) { this.settings.times[k] = r.record; this.applySettings(); } return; }
+    this.newBest = !this.fromTool && !cheats && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
   }
-  options() { this.optionsFrom = [this.screen, this.menu]; this.screen = 'options'; this.menu = 0; }
-  back() { [this.screen, this.menu] = this.optionsFrom; }
+  go(screen, row = 0) { this.screen = screen; this.menu = row; }
+  titleRow(label) { this.screen = 'title'; return Math.max(0, this.items.findIndex((it) => it[0] === label)); }
+  options() { this.optionsFrom = [this.screen, this.menu]; this.go('options'); }
+  back() { this.go(...this.optionsFrom); }
+  toOptions() { this.screen = 'options'; this.menu = this.items.findIndex((it) => it[0].startsWith('RESET')); }
+  /** Erasing the save asks twice. The answers trade places in between, and NO is chosen both times, so a double press or click cannot get through. */
+  askReset(step) { this.resetStep = step; this.go('reset', step === 1 ? 0 : 1); }
+  eraseSave() { eraseProgress(this.settings); this.applySettings(); this.toTitle(); this.audio.play('clang'); this.notice = { text: 'YOUR SAVED DATA HAS BEEN ERASED', until: this.t + 300 }; }
 
-  /** Rows of the current menu: [label, action, change with left and right]. */
+  /** Rows of the current menu: [label, action, change with left and right, locked, value, what it does]. A value is a volume from 0 to 10 or a word. */
   get items() {
-    const go = (screen) => () => { this.screen = screen; this.menu = 0; }, s = this.settings, dial = (k) => (d) => { s[k] = Math.max(0, Math.min(10, s[k] + d)); s.muted = false; };
+    const go = (screen, row) => () => this.go(screen, row), s = this.settings;
+    const dial = (label, k, info) => [label, () => {}, (d) => { s[k] = Math.max(0, Math.min(10, s[k] + d)); s.muted = false; }, false, s.muted ? 0 : s[k], info];
+    const flip = (label, k, info, set = () => { s[k] = !s[k]; }) => [label, () => { set(); this.applySettings(); }, set, false, s[k] ? 'ON' : 'OFF', info];
     switch (this.screen) {
-      case 'splash': case 'title': return [['PLAY', () => { this.screen = 'levels'; this.menu = Math.max(0, this.campaign.findIndex((_, i) => !this.beaten(i))); }], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ['QUIT', () => window.ftr?.quit()]];
-      case 'levels': return [...this.campaign.map((c, i) => [c.level.name, () => this.playLevel(i), null, !this.unlocked(i)]), ['BACK', go('title')]];
-      case 'controls': return [['BACK', go('title')]];
-      case 'options': { const flip = () => { s.glitch = !s.glitch; }; return [['MUSIC', () => {}, dial('music')], ['SOUND', () => {}, dial('sound')], ['GLITCH EFFECTS', () => { flip(); this.applySettings(); }, flip], ['BACK', () => this.back()]]; }
-      case 'pause': return [['RESUME', () => this.resume()], ['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }], ['RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
-      case 'results': { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['LEVEL SELECT', () => this.toTitle('levels')]]; }
+      case 'splash': case 'title': return [['CAMPAIGN', () => this.playLevel(0)], ['CHALLENGE MODE', go('challenge')], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ['QUIT', () => window.ftr?.quit()]];
+      case 'challenge': return [['TIME ATTACK', go('levels')], ['TAG', go('tag')], ['BACK', () => this.goBack()]];
+      case 'tag': return [['BACK', () => this.goBack()]];
+      case 'levels': return [...this.campaign.map((c, i) => [c.level.name, () => this.playLevel(i, 'attack'), null, !this.unlocked(i)]), ['BACK', () => this.goBack()]];
+      case 'controls': return [['BACK', () => this.goBack()]];
+      case 'options': return [
+        dial('MUSIC', 'music', 'HOW LOUD THE MUSIC IS'), dial('SOUND', 'sound', 'HOW LOUD EVERYTHING ELSE IS'),
+        flip('FULLSCREEN', 'fullscreen', 'FILL THE WHOLE SCREEN WITH THE GAME', () => window.ftr?.fullscreen(!s.fullscreen)), // the window answers, and that sets s.fullscreen
+        flip('SKY LIGHTING', 'light', 'THE GROUND AND FLASH TAKE ON THE COLORS OF THE SKY'), flip('GLITCH EFFECTS', 'glitch', 'FLICKER AND TORN LINES WHERE THE CORRUPTION IS STRONG'),
+        ['RESET MY SAVED DATA', () => this.askReset(1), null, false, '', 'ERASES YOUR PROGRESS. ASKS TWICE BEFORE IT DOES'], ['BACK', () => this.back()]];
+      case 'reset': { const no = ['NO, KEEP MY DATA', () => this.toOptions()]; return this.resetStep === 1 ? [no, ['YES, RESET IT', () => this.askReset(2)]] : [['YES, ERASE IT ALL', () => this.eraseSave()], no]; }
+      case 'pause': return [['RESUME', () => this.resume()], ['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }], [this.run ? 'RESTART RUN' : 'RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
+      case 'results': if (this.run) return [['TRY AGAIN', () => this.begin()], ['CHOOSE LEVEL', () => { const i = this.campaign.findIndex((c) => c.file === this.levelName); this.toTitle('levels'); this.menu = Math.max(0, i); }], ['QUIT TO TITLE', () => this.leave()]]; else { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['QUIT TO TITLE', () => this.leave()]]; }
     }
     return null;
   }
@@ -276,12 +297,11 @@ class App {
   draw(alpha) { this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
   paint(alpha, r) {
     if (this.splash) { r.begin(); if (this.splash.leaving) drawTitle(this, r); this.splash.draw(r.ui); return; }
-    if (this.screen === 'levels') { r.begin(); drawLevels(this, r); return; }
-    if (!this.world) { r.begin(); drawTitle(this, r); if (this.screen === 'controls') drawControls(this, r); if (this.screen === 'options') drawOptions(this, r); return; }
-    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play' });
-    if (this.screen === 'pause') drawPause(this, r);
-    if (this.screen === 'options') drawOptions(this, r);
-    if (this.screen === 'results') drawResults(this, r);
+    const page = { levels: drawLevels, challenge: drawChallenge, tag: drawTag }[this.screen]; if (page) { r.begin(); page(this, r); return; }
+    const over = { controls: drawControls, options: drawOptions, reset: drawReset, pause: drawPause, results: drawResults }[this.screen];
+    if (!this.world) { r.begin(); drawTitle(this, r); over?.(this, r); return; }
+    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play', run: this.run });
+    over?.(this, r);
   }
 
   /** Scripted control for `ftr.mjs shot` and `ftr.mjs drive`. */

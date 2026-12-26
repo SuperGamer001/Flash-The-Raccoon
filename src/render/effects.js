@@ -3,8 +3,8 @@
 const R = Math.random, rr = (a, b) => a + (b - a) * R();
 
 export class Effects {
-  constructor() { this.p = []; this.ghosts = []; this.rings = []; }
-  clear() { this.p.length = this.ghosts.length = this.rings.length = 0; }
+  constructor() { this.p = []; this.ghosts = []; this.rings = []; this.flash = 0; }
+  clear() { this.flash = this.p.length = this.ghosts.length = this.rings.length = 0; }
 
   add(x, y, vx, vy, life, color, size = 2, g = 0, kind = 0) { if (this.p.length < 900) this.p.push({ x, y, px: x, py: y, vx, vy, life, max: life, color, size, g, kind }); }
   burst(n, x, y, v0, v1, life, colors, size = 2, g = 0) { for (let i = 0; i < n; i++) { const a = R() * 6.283, v = rr(v0, v1); this.add(x, y, Math.cos(a) * v, Math.sin(a) * v, rr(life * 0.5, life), colors[(R() * colors.length) | 0], size, g); } }
@@ -43,14 +43,31 @@ export class Effects {
         case 'strike': this.ring(x, y, 90, 16, '#ffe98a', 4); for (let i = 0; i < 24; i++) this.add(x + rr(-12, 12), y - 3, rr(-6, 6), rr(-6, -0.5), 28, i % 2 ? '#ffe98a' : '#ffffff', rr(2, 4), 0.25); break;
         case 'clang': this.ring(x, y, 24, 10, '#9af4ff', 3); this.burst(12, x, y, 2, 5, 14, ['#ffffff', '#9af4ff', '#ffe98a'], 2); break;
         case 'heal': for (let i = 0; i < 60; i++) { const a = R() * 6.283, v = rr(2, 9); this.add(x, y, Math.cos(a) * v, Math.sin(a) * v, rr(40, 90), ['#8dffb0', '#ffffff', '#7dffd0', '#ffe23a'][i % 4], rr(2, 4), -0.02); } break;
-        case 'ghost': this.ghosts.push({ x, y, cell: pl.anim.cell, left: (pl.facing < 0) !== pl.anim.flip, a: pl.visAngle, life: 12, max: 12, grounded: false, hr: pl.hr }); break;
+        case 'hoop': { const s = Math.sin(e.a), c = -Math.cos(e.a); this.ring(x, y, 46, 14, '#9af4ff', 3); for (let i = 0; i < 16; i++) { const o = rr(-22, 22), v = rr(3, 9); this.add(x - c * o, y + s * o, s * v, c * v, 20, i % 2 ? '#ffe98a' : '#ffffff', 2); } break; }
+        case 'flip': this.ring(x, y, 54, 18, e.up ? '#b48cff' : '#5af0c0', 4); for (let i = 0; i < 20; i++) this.add(x + rr(-22, 22), y + rr(-16, 16), rr(-0.4, 0.4), (e.up ? -1 : 1) * rr(2, 8), 24, i % 3 ? (e.up ? '#d8c4ff' : '#a8ffe4') : '#ffffff', rr(2, 4)); break;
+        case 'warp': this.ring(x, y, 80, 20, '#ffffff', 5); this.ring(x, y, 50, 16, '#9af4ff', 3); this.burst(26, x, y, 1, 7, 28, ['#9af4ff', '#ffffff', '#ffdc7a'], 3); if (e.snd !== undefined) this.flash = 9; break;
+        case 'toggle': { const c = e.color === 'cyan' ? '#22d3ee' : '#ffa92e'; this.ring(x, y, 70, 20, c, 4); this.burst(16, x, y, 1, 6, 24, [c, '#ffffff'], 2); break; }
+        // out in the wild
+        case 'leaves': for (let i = 0; i < 12; i++) this.add(x + rr(-26, 26), y + rr(-8, 8), rr(-1.6, 1.6), rr(-1.8, 0.4), rr(36, 60), ['#9cd85c', '#58ab42', '#d8f498'][i % 3], rr(3, 5), 0.05); break;
+        case 'fluff': for (let i = 0; i < 26; i++) this.add(x + rr(-14, 14), y + rr(-14, 14), rr(-2, 2) - d * 0.4, rr(-2.2, 0.4), rr(50, 90), i % 3 ? '#ffffff' : '#c4d8e8', rr(2, 4), 0.01); break;
+        case 'spout': this.ring(x, y - 10, 50, 16, '#c8f0fc', 4); for (let i = 0; i < 30; i++) this.add(x + rr(-18, 18), y - 8, rr(-3, 3), rr(-11, -3), 40, i % 3 ? '#ffffff' : '#7cd0ec', rr(3, 6), 0.28); break;
+        case 'splash': { const v = e.v ?? 5; for (let i = 0; i < 10 + v * 2; i++) this.add(x + rr(-16, 16), y - 1, rr(-0.32, 0.32) * v, -rr(0.3, 0.8) * v - 1, 34, i % 3 ? '#eafcff' : '#88d0ec', rr(2, 5), 0.26); this.add(x - 14, y, -1.6, 0, 26, '#ffffff', 3); this.add(x + 14, y, 1.6, 0, 26, '#ffffff', 3); break; }
+        case 'spray': for (let i = 0; i < 4; i++) this.add(x + rr(-6, 6), y, -d * rr(0.2, 0.5) * (e.v ?? 8), -rr(1.5, 5.5), 26, i % 2 ? '#ffffff' : '#a8e4f4', rr(2, 5), 0.24); break;
+        case 'ripple': for (const s of [-1, 1]) for (let i = 0; i < 3; i++) this.add(x + s * (10 + i * 5), y + rr(-1, 1), s * rr(0.6, 1.2), 0, 24, '#ffffffcc', 2); break;
+        case 'mud': for (let i = 0; i < 7; i++) this.add(x + rr(-14, 14), y - 2, rr(-2, 2), rr(-4.2, -1), 28, ['#5a3a20', '#8a5c34', '#3a2414'][i % 3], rr(2, 5), 0.26); break;
+        case 'rubble': for (let i = 0; i < 20; i++) this.add(x + rr(-16, 16), y + rr(-10, 6), rr(-4, 4), rr(-6, -0.6), 40, ['#80848c', '#565862', '#abb0b2', '#8a5c34'][i % 4], rr(3, 7), 0.3); break;
+        case 'hoof': for (let i = 0; i < 2; i++) this.add(x + rr(-8, 8), y - 2, -(pl.vx ?? 0) * 0.12 + rr(-0.6, 0.6), rr(-1.6, -0.3), 22, i ? '#e8d8b0' : '#ffffffaa', rr(3, 6), -0.01); break;
+        case 'flap': for (let i = 0; i < 10; i++) this.add(x + rr(-24, 24), y + 10, rr(-1.6, 1.6), rr(0.6, 3), 24, i % 3 ? '#ffffff' : '#2ea39c', rr(2, 5)); break;
+        case 'steedlost': for (let i = 0; i < 18; i++) this.add(x + rr(-20, 20), y + rr(-10, 10), rr(-3, 3) + d * 1.5, rr(-4, -0.5), 56, ['#2ea39c', '#74d8bc', '#e2483c', '#ffc52e'][i % 4], rr(3, 5), 0.07); break;
+        case 'ghost': this.ghosts.push({ x, y, up: pl.grav < 0, cell: pl.anim.cell, left: (pl.facing < 0) !== pl.anim.flip, a: pl.visAngle, life: 12, max: 12, grounded: false, hr: pl.hr }); break;
       }
     }
-    if (pl.overdrive > 0 && world.frame % 3 === 0) this.ghosts.push({ x: pl.x, y: pl.y, cell: pl.anim.cell, left: (pl.facing < 0) !== pl.anim.flip, a: pl.visAngle, life: 14, max: 14, grounded: pl.grounded || pl.mode === 'grind', hr: pl.hr, gold: true });
+    if (pl.overdrive > 0 && world.frame % 3 === 0) this.ghosts.push({ x: pl.x, y: pl.y, up: pl.grav < 0, cell: pl.anim.cell, left: (pl.facing < 0) !== pl.anim.flip, a: pl.visAngle, life: 14, max: 14, grounded: pl.grounded || pl.mode === 'grind', hr: pl.hr, gold: true });
     this.step();
   }
 
   step() {
+    if (this.flash > 0) this.flash--;
     for (const q of this.p) { q.px = q.x; q.py = q.y; q.x += q.vx; q.y += q.vy; q.vy += q.g; q.vx *= 0.97; q.life--; }
     for (const q of this.ghosts) q.life--;
     for (const q of this.rings) q.life--;

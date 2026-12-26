@@ -37,7 +37,7 @@ export class CollisionWorld {
     const ex = ox + dx * len, ey = oy + dy * len;
     const x0 = Math.floor(Math.min(ox, ex) / CELL), x1 = Math.floor(Math.max(ox, ex) / CELL);
     const y0 = Math.floor(Math.min(oy, ey) / CELL), y1 = Math.floor(Math.max(oy, ey) / CELL);
-    let best = len, seg = null, bestU = 0;
+    let best = len, seg = null, bestU = 0; const slack = opts.exact ? 1e-9 : 0.0005; // a little past the ends, so nothing slips through a joint
 
     const test = (s, offX, offY) => {
       const facing = dx * s.nx + dy * s.ny;
@@ -56,7 +56,7 @@ export class CollisionWorld {
       const t = (px * sy - py * sx) / det;
       if (t < 0 || t > best) return;
       const u = (px * dy - py * dx) / det;
-      if (u < -0.0005 || u > 1.0005) return;
+      if (u < -slack || u > 1 + slack) return;
       best = t; seg = s; bestU = u;
     };
 
@@ -91,8 +91,24 @@ export class CollisionWorld {
   }
 }
 
+/**
+ * The same world seen upside down. A body that falls upward uses the ordinary code in here:
+ * its y, vy and angle change sign, and every hit comes back mirrored to match.
+ */
+export class Mirrored {
+  constructor(col) { this.col = col; }
+  raycast(ox, oy, dx, dy, len, body, opts = NO_OPTS) {
+    const f = opts.filter, h = this.col.raycast(ox, -oy, dx, -dy, len, body, f ? { ...opts, filter: (s) => f(mirrorSegment(s)) } : opts);
+    return h && { t: h.t, x: h.x, y: -h.y, seg: mirrorSegment(h.seg), u: h.u, angle: Math.PI - h.angle };
+  }
+  isInside(x, y, body) { return this.col.isInside(x, -y, body); }
+  groundBelow(x, y, len, body = null) { return this.raycast(x, y, 0, 1, len, body); }
+}
+/** Mirrored left and right as well, so the solid side stays on the right hand of the direction of travel. */
+const mirrorSegment = (s) => (s.mirrored ??= { nx: s.nx, ny: -s.ny, tx: -s.tx, ty: s.ty, oneway: s.oneway, open: s.open, layer: s.layer, gate: s.gate, loop: s.loop, piece: s.piece, owner: s.owner });
+
 const NO_OPTS = {};
-const INSIDE_OPTS = { anySide: true, solidOnly: true, filter: (s) => !s.open };
+const INSIDE_OPTS = { anySide: true, solidOnly: true, exact: true, filter: (s) => !s.open };
 
 function segTouchesCell(s, cx, cy) {
   const x0 = cx * CELL - 1, y0 = cy * CELL - 1, x1 = x0 + CELL + 2, y1 = y0 + CELL + 2;

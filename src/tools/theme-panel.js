@@ -1,17 +1,17 @@
 // Themes tab of the Level Editor: every colour of a theme, with a live preview scene.
 import { h } from './dom.js';
-import { THEME_SCHEMA } from '../render/theme-schema.js';
+import { THEME_SCHEMA, isWild } from '../render/theme-schema.js';
 import { Renderer } from '../render/renderer.js';
 import { World } from '../game/world.js';
 import { normalizeLevel } from '../game/level.js';
 import { askText, askYes } from './dialog.js';
 
-const sample = (theme) => normalizeLevel({
+const sample = (theme, wild) => normalizeLevel({
   name: 'preview', start: { x: 250, y: 468 }, killY: 2000, zones: [{ x: -4000, theme, corruption: 0 }],
   terrain: [{ id: 'a', points: [[-200, 500], [420, 500, 1], [640, 430, 1], [1000, 430], [1000, 640], [-200, 640]] }, { id: 'b', open: true, points: [[60, 380], [200, 380]] }],
   loops: [], rails: [{ id: 'r', points: [[470, 330], [560, 350, 1], [680, 350, 1], [760, 330]] }],
-  entities: [{ type: 'volts', x: 90, y: 352, count: 3 }, { type: 'spring', x: 390, y: 500 }, { type: 'capsule', x: 610, y: 432 }],
-  decor: [{ type: 'house', x: 90, y: 500 }, { type: 'tree', x: 180, y: 500 }, { type: 'lamp', x: 330, y: 500 }, { type: 'antenna', x: 690, y: 430 }],
+  entities: [{ type: 'volts', x: 90, y: 352, count: 3 }, { type: wild ? 'mushroom' : 'spring', x: 390, y: 500 }, { type: wild ? 'pod' : 'capsule', x: 610, y: 432 }],
+  decor: wild ? [{ type: 'pine', x: 90, y: 500 }, { type: 'oak', x: 200, y: 500 }, { type: 'bush', x: 320, y: 500 }, { type: 'crag', x: 690, y: 430 }] : [{ type: 'house', x: 90, y: 500 }, { type: 'tree', x: 180, y: 500 }, { type: 'lamp', x: 330, y: 500 }, { type: 'antenna', x: 690, y: 430 }],
 });
 
 export class ThemePanel {
@@ -30,16 +30,16 @@ export class ThemePanel {
       h('div.row', btn('Duplicate', () => this.duplicate(), 'Start a new theme from this one'), btn('Use for zone in view', () => this.apply()), btn('Revert all', () => this.revert(), 'Back to the saved data/themes.json'), btn('Delete', () => this.remove(), null, '.danger')),
       h('p.dim', used ? `Used by ${used} zone${used > 1 ? 's' : ''} in this level. Save writes data/themes.json too.` : 'Not used in this level yet. Save writes data/themes.json too.'),
       this.input('Name', h('input', { type: 'text', value: this.theme.label ?? this.name, onchange: (e) => { this.theme.label = e.target.value; ed.refreshBar(); } })),
-      ...THEME_SCHEMA.flatMap(([title, rows]) => [h('h4', title), ...rows.map((r) => this.row(r))]),
+      ...THEME_SCHEMA.flatMap(([title, rows]) => [h('h4', title), ...rows.filter((r) => !['range', 'city'].includes(r[0]) || isWild(this.theme)).map((r) => this.row(r))]),
     ];
   }
   input(label, ...els) { return h('label.field', h('span', label), els.length > 1 ? h('span', { style: 'display:flex;gap:4px' }, els) : els[0]); }
   row([key, label, kind]) {
-    const t = this.theme, set = (v, i) => { if (i == null) t[key] = v; else t[key] = t[key].map((c, q) => (q === i ? v : c)); this.changed(); }, color = (v, title, i) => h('input', { type: 'color', value: v, title, oninput: (e) => set(e.target.value, i) });
+    const t = this.theme, set = (v, i) => { if (i == null) t[key] = v; else t[key] = t[key].map((c, q) => (q === i ? v : c)); this.changed(); if (key === 'skyline') this.ed.panel(); }, color = (v, title, i) => h('input', { type: 'color', value: v, title, oninput: (e) => set(e.target.value, i) });
     if (Array.isArray(kind)) return h('div.field', h('span', label), h('span', { style: 'display:flex;gap:4px' }, kind.map((n, i) => color(t[key][i], `${label}: ${n.toLowerCase()}`, i))));
     if (kind === 'color') return this.input(label, color(t[key], label));
     if (kind.options) return this.input(label, h('select', { onchange: (e) => set(e.target.value) }, kind.options.map((o) => h('option', { selected: o === t[key] }, o))));
-    return this.input(label, h('input', { type: 'range', min: kind.min, max: kind.max, value: t[key], oninput: (e) => set(+e.target.value) }));
+    return this.input(label, h('input', { type: 'range', min: kind.min, max: kind.max, value: t[key] ?? 50, oninput: (e) => set(+e.target.value) }));
   }
   /** Repainting a backdrop takes a moment, so wait for a pause in the dragging. */
   changed() { clearTimeout(this.timer); const go = () => { if (this.ed.closed) return; this.ed.themesEdited(); this.preview(true); }; if (this.app.manual) go(); else this.timer = setTimeout(go, 140); }
@@ -49,7 +49,7 @@ export class ThemePanel {
     const S = this.ed.S; S.preview ??= new Renderer(this.canvas, { themes: this.app.themes, animations: this.app.animations, sheets: this.app.sheets });
     const r = S.preview; r.canvas = this.canvas; this.canvas.width = r.view.width; this.canvas.height = r.view.height;
     if (repaint) r.themesChanged();
-    const L = sample(this.name); r.setLevel(L); r.render(new World(L, { physics: this.app.physics, animations: this.app.animations }), 1, { hud: false, cam: { x: -60, y: 90 } }); r.present();
+    const L = sample(this.name, isWild(this.theme)); r.setLevel(L); r.render(new World(L, { physics: this.app.physics, animations: this.app.animations }), 1, { hud: false, cam: { x: -60, y: 90 } }); r.present();
   }
 
   async duplicate() {

@@ -1,18 +1,24 @@
 // Everything placeable. Each class carries a static `def` that the level editor
 // uses for its palette and inspector, so adding a class here adds it to the editor.
+// This file holds the shared building blocks and everything from the city; what lives and
+// grows on the ground is in wilds.js.
 
-import { clamp, rectsOverlap, approach, TAU } from '../core/math.js';
+import { clamp, rectsOverlap, approach, wrapAngle, TAU } from '../core/math.js';
 import { buildSegments } from '../physics/geometry.js';
 import { makeCollider } from '../physics/collision.js';
 import { BTN } from '../core/input.js';
 import { VIEW_H } from './camera.js';
 
 export const REGISTRY = {};
-const define = (type, def, cls) => { cls.type = type; cls.def = { props: {}, ...def }; REGISTRY[type] = cls; };
+/** def.role: the city type an object stands in for, so the tools treat a campfire like any checkpoint. */
+export const define = (type, def, cls) => { cls.type = type; cls.def = { props: {}, ...def }; REGISTRY[type] = cls; };
 
-const num = (label, value, min, max, step = 1) => ({ kind: 'number', label, value, min, max, step });
-const pick = (label, value, options) => ({ kind: 'select', label, value, options });
-const text = (label, value) => ({ kind: 'text', label, value });
+export const num = (label, value, min, max, step = 1) => ({ kind: 'number', label, value, min, max, step });
+export const pick = (label, value, options) => ({ kind: 'select', label, value, options });
+export const text = (label, value) => ({ kind: 'text', label, value });
+
+/** What an object counts as: its own type, or the one it stands in for. */
+export const roleOf = (type) => REGISTRY[type]?.def.role ?? type;
 
 /** Property value with the schema default as fallback. */
 export function prop(data, key) {
@@ -20,7 +26,7 @@ export function prop(data, key) {
   return data[key] ?? p?.value;
 }
 
-class Entity {
+export class Entity {
   constructor(w, d) {
     this.w = w; this.d = d; this.type = d.type;
     this.x = this.px = d.x; this.y = this.py = d.y;
@@ -29,6 +35,8 @@ class Entity {
   get(k) { return prop(this.d, k); }
   get box() { return { x: this.x - this.hw, y: this.y - this.hh, w: this.hw * 2, h: this.hh * 2 }; }
   touches(p) { return rectsOverlap(this.box, p.box); }
+  /** Did Flash come within r of the centre this frame? Looks along his whole step, so speed cannot carry him past. */
+  passed(p, r) { const dx = p.x - p.px, dy = p.y - p.py, l = dx * dx + dy * dy, u = l ? clamp(((this.x - p.px) * dx + (this.y - p.py) * dy) / l, 0, 1) : 0; return Math.hypot(p.px + dx * u - this.x, p.py + dy * u - this.y) < r; }
   update() {}
   remove() { this.dead = true; }
 }
@@ -40,6 +48,7 @@ define('volts', {
   props: {
     count: num('Count', 5, 1, 40), gap: num('Spacing', 34, 16, 120), angle: num('Direction', 0, -180, 180, 5),
     arc: num('Arc height', 0, -300, 300, 10), shape: pick('Shape', 'line', ['line', 'circle']),
+    look: pick('Looks like', 'auto', ['auto', 'bolt', 'bug']), // auto: volt bugs on the ground, bolts in the city
   },
 }, class extends Entity {});
 
@@ -60,7 +69,7 @@ export function voltPositions(d) {
 }
 
 class Volt extends Entity {
-  constructor(w, d) { super(w, d); this.type = 'volt'; this.hw = this.hh = 11; }
+  constructor(w, d) { super(w, d); this.type = 'volt'; this.look = d.look ?? 'auto'; this.hw = this.hh = 11; }
   update(p) {
     this.t++;
     const dx = p.x - this.x, dy = p.y - this.y;
@@ -145,15 +154,16 @@ define('spring', {
   label: 'Spring', group: 'Movement', w: 34, h: 18,
   props: { angle: num('Angle', 0, -180, 180, 15), power: num('Power', 14, 6, 30, 0.5) },
 }, class extends Entity {
-  constructor(w, d) { super(w, d); this.a = (this.get('angle') * Math.PI) / 180; this.hw = this.hh = 17; this.fire = 0; this.x += Math.sin(this.a) * 9; this.y -= Math.cos(this.a) * 9; }
+  constructor(w, d) { super(w, d); this.a = (this.get('angle') * Math.PI) / 180; this.hw = this.hh = 17; this.fire = 0; this.snd = undefined; this.x += Math.sin(this.a) * 9; this.y -= Math.cos(this.a) * 9; }
+  strength() { return this.get('power'); }
   update(p) {
     if (this.fire > 0) this.fire--;
     if (!p.canAct || this.fire > 14 || !this.touches(p)) return;
-    const sx = Math.sin(this.a), sy = -Math.cos(this.a), pw = this.get('power');
+    const sx = Math.sin(this.a), sy = -Math.cos(this.a), pw = this.strength(p);
     const vx = p.grounded ? Math.cos(p.angle) * p.gsp : p.vx, vy = p.grounded ? Math.sin(p.angle) * p.gsp : p.vy;
     if (vx * sx + vy * sy > pw * 0.8) return;
     this.fire = 22;
-    this.w.effect('spring', this.x, this.y, { a: this.a });
+    this.w.effect('spring', this.x, this.y, { a: this.a, snd: this.snd });
     if (Math.abs(sy) < 0.2 && p.grounded) { p.boost(Math.sign(sx), pw); return; }
     p.launch(sx * pw, sy * pw, { keepX: Math.abs(sx) < 0.05, lock: Math.abs(sx) > 0.05 ? 18 : 0 });
   }
@@ -161,17 +171,17 @@ define('spring', {
 
 define('booster', {
   label: 'Boost pad', group: 'Movement', w: 56, h: 14,
-  props: { dir: pick('Direction', 1, [1, -1]), power: num('Speed', 16, 8, 26, 0.5) },
+  props: { dir: pick('Direction', 1, [1, -1]), power: num('Speed', 16, 8, 26, 0.5), mount: pick('Mounted on', 'floor', ['floor', 'ceiling']) },
 }, class extends Entity {
   constructor(w, d) {
-    super(w, d); this.hw = 26; this.hh = 22; this.fire = 0;
-    const h = w.col.raycast(d.x, d.y - 24, 0, 1, 70, null, { filter: (g) => !g.loop });
-    this.angle = h ? h.angle : 0; if (h) this.y = this.py = h.y;
+    super(w, d); this.hw = 26; this.hh = 22; this.fire = 0; this.g = this.get('mount') === 'ceiling' ? -1 : 1;
+    const h = (this.g > 0 ? w.col : w.upside).raycast(d.x, d.y * this.g - 24, 0, 1, 70, null, { filter: (g) => !g.loop });
+    this.angle = h ? h.angle : 0; if (h) this.y = h.y * this.g;
   }
   update(p) {
     if (this.fire > 0) this.fire--;
     if (p.grounded && this.fire === 0 && this.touches(p)) {
-      this.fire = 24; p.boost(+this.get('dir'), this.get('power')); this.w.effect('burst', this.x, this.y - 8, { dir: +this.get('dir'), snd: 'booster' });
+      this.fire = 24; p.boost(+this.get('dir'), this.get('power')); this.w.effect('burst', this.x, this.y - 8 * this.g, { dir: +this.get('dir'), snd: 'booster' });
     }
   }
 });
@@ -250,7 +260,7 @@ define('gust', {
     if (p.updraft === 0) this.w.sound('jet', p.x, p.y);
     const steer = (pad.held(BTN.DOWN) ? 1 : 0) - (pad.held(BTN.UP) ? 1 : 0);
     const want = steer ? steer * 4.6 : clamp((this.y - p.y) * 0.05, -2, 2);
-    p.vx = approach(p.vx, d * v, 0.7); if (p.dashTime === 0 && !p.homing) p.vy = approach(p.vy, want, 1.1) - p.P.gravity;
+    p.vx = approach(p.vx, d * v, 0.7); if (p.dashTime === 0 && !p.homing) p.vy = approach(p.vy, want, 1.1) - p.P.gravity * p.grav;
     if (p.mode === 'hurt') return;
     p.updraft = 6; p.doubleUsed = false; p.dashUsed = false; p.tumble = false; p.jumping = false; p.launched = 20; p.facing = d;
     if (p.ball) p.setBall(false);
@@ -272,16 +282,61 @@ define('bumper', {
   }
 });
 
+define('hoop', {
+  label: 'Dash ring', group: 'Movement', w: 60, h: 60,
+  props: { angle: num('Angle', 90, -180, 180, 5), power: num('Power', 15, 6, 26, 0.5) },
+}, class extends Entity {
+  constructor(w, d) { super(w, d); this.hw = this.hh = 24; this.homing = true; this.cool = 0; this.a = (this.get('angle') * Math.PI) / 180; }
+  update(p) {
+    this.t++; if (this.cool > 0) this.cool--; this.homing = this.cool === 0;
+    if (this.cool > 0 || !p.canAct || !this.passed(p, 36)) return;
+    // always thrown from the middle, so a chain of rings goes the same way every time
+    const s = Math.sin(this.a), c = -Math.cos(this.a), v = this.get('power');
+    p.x = this.x; p.y = this.y; p.launch(s * v, c * v, { lock: 14 }); p.launched = 60;
+    this.cool = 40; this.w.score(20); this.w.effect('hoop', this.x, this.y, { a: this.a });
+  }
+});
+
+define('flip', {
+  label: 'Gravity gate', group: 'Movement', w: 40, h: 260,
+  props: { height: num('Height', 260, 60, 900, 10), right: pick('Moving right, fall', 'up', ['up', 'down']), left: pick('Moving left, fall', 'down', ['up', 'down']) },
+}, class extends Entity {
+  constructor(w, d) { super(w, d); this.hw = 14; this.hh = this.get('height') / 2; this.fire = 0; }
+  update(p) {
+    this.t++; if (this.fire > 0) this.fire--;
+    if (Math.abs(p.y - this.y) > this.hh + 12) return;
+    const to = p.px < this.x && p.x >= this.x ? this.get('right') : p.px > this.x && p.x <= this.x ? this.get('left') : null, g = to === 'up' ? -1 : 1;
+    if (to && g !== p.grav) { p.setGravity(g); this.fire = 24; }
+  }
+});
+
+define('portal', {
+  label: 'Warp gate', group: 'Movement', w: 50, h: 96,
+  props: { link: num('Pair number', 1, 1, 99), angle: num('Throws out at', 90, -180, 180, 15) },
+}, class extends Entity {
+  constructor(w, d) { super(w, d); this.hw = 22; this.hh = 44; this.cool = 0; this.link = this.get('link'); this.a = (this.get('angle') * Math.PI) / 180; }
+  get partner() { return (this.other ??= this.w.entities.find((e) => e.type === 'portal' && e !== this && e.link === this.link)); }
+  /** In here, out of the partner: just as fast, but in the direction that one faces. */
+  update(p) {
+    this.t++; if (this.cool > 0) { this.cool--; return; }
+    const o = this.partner; if (!o || !p.canAct || !(this.touches(p) || this.passed(p, 30))) return;
+    const v = clamp(p.speed, 9, 25), s = Math.sin(o.a), c = -Math.cos(o.a), ball = p.attacking && !p.board, x = o.x + s * 24, y = o.y + c * 24;
+    this.w.effect('warp', this.x, this.y, { a: this.a }); this.w.camera.jump(x - p.x, y - p.y);
+    p.launch(s * v, c * v, { lock: 14 }); p.x = p.px = x; p.y = p.py = y; p.launched = 40; if (ball) p.setBall(true); p.loopState.clear();
+    this.cool = o.cool = 45; this.w.effect('warp', o.x, o.y, { a: o.a, snd: '' }); this.w.event('warp', x, y);
+  }
+});
+
 // ---------------------------------------------------------------- platforms
 
-function slab(w, h, oneway) {
+export function slab(w, h, oneway) {
   const a = -w / 2, b = w / 2;
   return oneway
     ? buildSegments([{ x: a, y: 0 }, { x: b, y: 0 }], false, { oneway: true, open: true })
     : buildSegments([{ x: a, y: 0 }, { x: b, y: 0 }, { x: b, y: h }, { x: a, y: h }], true, {});
 }
 
-class Solid extends Entity {
+export class Solid extends Entity {
   attach(segs) { this.col = makeCollider(segs, this.x, this.y); this.w.col.dynamic.add(this.col); }
   sync() { this.col.dx = this.x - this.col.x; this.col.dy = this.y - this.col.y; this.col.x = this.x; this.col.y = this.y; }
   remove() { super.remove(); this.col.enabled = false; this.w.col.dynamic.delete(this.col); }
@@ -341,6 +396,38 @@ define('phase', {
   }
 });
 
+const COLORS = ['cyan', 'amber'];
+
+define('toggle', {
+  label: 'Color switch', group: 'Platforms', w: 44, h: 44, props: { sets: pick('Turns on', 'swap', ['swap', ...COLORS]) },
+}, class extends Entity {
+  constructor(w, d) { super(w, d); this.hw = this.hh = 18; this.homing = true; this.hit = 0; }
+  update(p) {
+    this.t++; if (this.hit > 0) this.hit--;
+    const w = this.w, sets = this.get('sets'), body = p.canAct && p.attacking && this.touches(p); this.homing = this.hit === 0 && sets !== w.color;
+    if (this.hit > 0 || (!body && !w.slashHits(this))) return;
+    const to = sets === 'swap' ? COLORS[w.color === 'cyan' ? 1 : 0] : sets; this.hit = 26;
+    if (to !== w.color) { w.color = to; w.score(20); w.shake(3); }
+    w.effect('toggle', this.x, this.y, { color: to }); if (body && !p.grounded) p.bounce(8.5);
+  }
+});
+
+define('colorblock', {
+  label: 'Color block', group: 'Platforms', w: 96, h: 24,
+  props: { width: num('Width', 96, 24, 600, 8), height: num('Height', 24, 16, 400, 8), color: pick('Color', 'cyan', COLORS) },
+}, class extends Solid {
+  constructor(w, d) {
+    super(w, d); this.always = true; this.hw = this.get('width') / 2; this.hh = this.get('height') / 2; this.solid = w.color === this.get('color'); this.k = this.solid ? 1 : 0;
+    this.attach(slab(this.hw * 2, this.hh * 2, this.hh <= 12)); this.col.enabled = this.solid; // thin ones can be jumped through from below
+  }
+  get box() { return { x: this.x - this.hw, y: this.y, w: this.hw * 2, h: this.hh * 2 }; }
+  update(p) {
+    const on = this.w.color === this.get('color');
+    if (on !== this.solid && !(on && this.touches(p))) this.solid = this.col.enabled = on; // never closes around Flash
+    this.k = approach(this.k, this.solid ? 1 : 0, 0.12);
+  }
+});
+
 define('breakable', {
   label: 'Breakable wall', group: 'Platforms', w: 48, h: 96,
   props: { width: num('Width', 48, 24, 300, 8), height: num('Height', 96, 24, 400, 8), kind: pick('Opened by', 'any', ['any', 'pound']) },
@@ -366,7 +453,7 @@ define('breakable', {
 
 // ---------------------------------------------------------------- hazards
 
-class Hazard extends Entity {
+export class Hazard extends Entity {
   hit(p, opts) { return p.hurt(this.x, opts); }
 }
 
@@ -398,6 +485,22 @@ define('laser', {
       const x = this.x + ((this.ex - this.x) * i) / n, y = this.y + ((this.ey - this.y) * i) / n;
       if (x > b.x - 3 && x < b.x + b.w + 3 && y > b.y && y < b.y + b.h) { this.hit(p); return; }
     }
+  }
+});
+
+define('mace', {
+  label: 'Swinging mace', group: 'Hazards', w: 40, h: 40,
+  props: { length: num('Chain length', 120, 40, 400, 10), arms: num('Arms', 1, 1, 4), period: num('Period (frames)', 200, 60, 900, 10), swing: num('Swing (0 is a full circle)', 0, 0, 170, 5), phase: num('Phase', 0, 0, 1, 0.05) },
+}, class extends Hazard {
+  constructor(w, d) { super(w, d); this.hw = this.hh = 18; this.l = this.get('length'); this.reach = this.l + 24; }
+  /** Where the ball of one arm is. At angle 0 it hangs straight down. */
+  ball(i, f = this.w.frame) {
+    const k = f / this.get('period') + this.get('phase'), sw = this.get('swing'), a = sw ? Math.sin(k * TAU) * ((sw * Math.PI) / 180) + (i / this.get('arms')) * TAU : (k + i / this.get('arms')) * TAU;
+    return [this.x + Math.sin(a) * this.l, this.y + Math.cos(a) * this.l];
+  }
+  update(p) {
+    this.t++;
+    for (let i = 0; i < this.get('arms'); i++) { const [x, y] = this.ball(i); if (Math.hypot(p.x - x, p.y - y) < 17 + p.hr * 0.75) { p.hurt(x); return; } }
   }
 });
 
@@ -463,7 +566,7 @@ class Strike extends Hazard {
 
 define('tide', {
   label: 'Chase wall', group: 'Hazards', w: 40, h: 300,
-  props: { length: num('Chase length', 5000, 500, 20000, 100), speed: num('Speed', 7, 2, 14, 0.25), lead: num('Head start', 560, 200, 1200, 20), look: pick('Looks like', 'null', ['null', 'storm']) },
+  props: { length: num('Chase length', 5000, 500, 20000, 100), speed: num('Speed', 7, 2, 14, 0.25), lead: num('Head start', 560, 200, 1200, 20), look: pick('Looks like', 'null', ['null', 'storm', 'stampede']) },
 }, class extends Hazard {
   constructor(w, d) { super(w, d); this.always = true; this.active = false; this.wall = d.x - this.get('lead'); this.vx = 0; }
   update(p) {
@@ -486,7 +589,7 @@ define('tide', {
 
 // ---------------------------------------------------------------- enemies
 
-class Enemy extends Entity {
+export class Enemy extends Entity {
   constructor(w, d) { super(w, d); this.homing = true; this.hp = 1; this.flash = 0; this.dir = this.get('dir') ? +this.get('dir') : -1; this.points = 100; }
   /** Shared contact rules. Returns true if the enemy was destroyed. */
   fight(p) {
@@ -501,7 +604,7 @@ class Enemy extends Entity {
   damage(p, how) {
     this.hp--; this.flash = 14;
     if (how === 'body') {
-      if (!p.grounded) p.bounce(p.vy > 0 || p.homing ? undefined : 3);
+      if (!p.grounded) p.bounce(p.vy * p.grav > 0 || p.homing ? undefined : 3);
       if (this.hp > 0 && p.grounded) p.gsp *= -0.6;
     }
     if (this.hp > 0) { this.w.effect('hit', this.x, this.y, { snd: 'bosshit' }); return false; }
@@ -520,22 +623,23 @@ class Enemy extends Entity {
   shoot(a, v, kind = 'orb') { this.w.spawn(new Shot(this.w, { type: 'shot', x: this.x, y: this.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, kind })); }
 }
 
-class Shot extends Entity {
+export class Shot extends Entity {
   constructor(w, d) { super(w, d); this.vx = d.vx; this.vy = d.vy; this.hw = this.hh = 7; this.kind = d.kind; }
   update(p) {
     this.t++; this.px = this.x; this.py = this.y;
     if (this.kind === 'seek' && this.t < 90) { const a = Math.atan2(p.y - this.y, p.x - this.x); this.vx = approach(this.vx, Math.cos(a) * 3.4, 0.09); this.vy = approach(this.vy, Math.sin(a) * 3.4, 0.09); }
+    if (this.kind === 'clod') this.vy += 0.16;
     this.x += this.vx; this.y += this.vy;
-    if (this.w.slashHits(this) || (p.shield && this.touches(p))) { this.pop(); return; }
+    if (this.w.slashHits(this) || ((p.shield || (this.kind === 'clod' && p.attacking)) && this.touches(p))) { this.pop(); return; } // a clod of earth breaks on a spin
     if (this.touches(p)) { if (p.hurt(this.x)) this.pop(); }
     if (this.t > 220 || (this.t % 3 === 0 && this.kind !== 'wave' && this.w.col.isInside(this.x, this.y, null))) this.pop();
   }
-  pop() { this.remove(); this.w.effect('zap', this.x, this.y); }
+  pop() { this.remove(); if (this.kind === 'clod' || this.kind === 'quill') this.w.effect(this.kind === 'clod' ? 'rubble' : 'dust', this.x, this.y); else this.w.effect('zap', this.x, this.y); }
 }
 
 /** Ground shockwave from slams. */
-class Wave extends Entity {
-  constructor(w, d) { super(w, d); this.type = 'wave'; this.vx = d.vx; this.hw = 10; this.hh = 14; }
+export class Wave extends Entity {
+  constructor(w, d) { super(w, d); this.type = 'wave'; this.kind = d.kind; this.vx = d.vx; this.hw = 10; this.hh = 14; }
   update(p) {
     this.t++; this.px = this.x; this.x += this.vx;
     const h = this.w.col.raycast(this.x, this.y - 30, 0, 1, 80, null);
@@ -545,26 +649,26 @@ class Wave extends Entity {
   }
 }
 
-const walkProps = { dir: pick('Facing', -1, [-1, 1]) };
+export const walkProps = { dir: pick('Facing', -1, [-1, 1]) }, climbProps = { ...walkProps, mount: pick('Walks on', 'floor', ['floor', 'ceiling']) };
 
-/** Ground patrol: walk, turn at walls and ledges. */
-function patrol(e, speed) {
-  const w = e.w.col, foot = e.hh;
-  const wall = w.raycast(e.x, e.y, e.dir, 0, e.hw + 4, null, { solidOnly: true });
-  const ahead = w.raycast(e.x + e.dir * (e.hw + 2), e.y - 6, 0, 1, foot + 26, null);
+/** Ground patrol: walk, turn at walls and ledges. Ceiling walkers (e.g is -1) do the same in the mirrored world. */
+export function patrol(e, speed) {
+  const g = e.g ?? 1, w = g > 0 ? e.w.col : e.w.upside, foot = e.hh, y = e.y * g;
+  const wall = w.raycast(e.x, y, e.dir, 0, e.hw + 4, null, { solidOnly: true });
+  const ahead = w.raycast(e.x + e.dir * (e.hw + 2), y - 6, 0, 1, foot + 26, null);
   if ((wall && Math.abs(wall.seg.nx) > 0.75) || !ahead) { e.dir *= -1; return false; }
   e.x += e.dir * speed;
-  const h = w.raycast(e.x, e.y - 14, 0, 1, foot + 44, null);
-  if (h) { e.y = h.y - foot; e.angle = h.angle; }
+  const h = w.raycast(e.x, y - 14, 0, 1, foot + 44, null);
+  if (h) { e.y = (h.y - foot) * g; e.angle = h.angle; }
   return true;
 }
 
-function settle(e) {
-  const h = e.w.col.raycast(e.x, e.y - 40, 0, 1, 160, null);
-  if (h) { e.y = e.py = h.y - e.hh; e.angle = h.angle; } else e.angle = 0;
+export function settle(e) {
+  const g = (e.g = e.get('mount') === 'ceiling' ? -1 : 1), h = (g > 0 ? e.w.col : e.w.upside).raycast(e.x, e.y * g - 40, 0, 1, 160, null);
+  if (h) { e.y = e.py = (h.y - e.hh) * g; e.angle = wrapAngle(h.angle); } else e.angle = 0;
 }
 
-define('skitter', { label: 'Skitter', group: 'Enemies', w: 38, h: 28, props: walkProps }, class extends Enemy {
+define('skitter', { label: 'Skitter', group: 'Enemies', w: 38, h: 28, props: climbProps }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 18; this.hh = 13; this.state = 'walk'; settle(this); }
   update(p) {
     this.t++; this.px = this.x; this.py = this.y;
@@ -577,7 +681,7 @@ define('skitter', { label: 'Skitter', group: 'Enemies', w: 38, h: 28, props: wal
   }
 });
 
-define('urchin', { label: 'Urchin (spiked)', group: 'Enemies', w: 40, h: 32, props: walkProps }, class extends Enemy {
+define('urchin', { label: 'Urchin (spiked)', group: 'Enemies', w: 40, h: 32, props: climbProps }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 18; this.hh = 15; this.homing = false; this.points = 200; settle(this); }
   // spikes on top: roll, dash or slash it from the side
   vulnerable(p) { return p.overdrive > 0 || p.dashTime > 0 || (p.ball && p.grounded) || p.spin > 0; }
@@ -646,6 +750,18 @@ define('ray', { label: 'Sky ray', group: 'Enemies', w: 66, h: 26, props: { range
   damage(p, how) { const r = super.damage(p, how); if (how === 'body' && !p.grounded) p.bounce(10); return r; }
 });
 
+define('magnet', { label: 'Magnet drone', group: 'Enemies', w: 46, h: 46, props: { range: num('Hover range', 40, 0, 300, 10), pull: num('Pull', 1, 0, 3, 0.25) } }, class extends Enemy {
+  constructor(w, d) { super(w, d); this.hw = 18; this.hh = 17; this.points = 200; this.on = false; this.t = Math.abs(d.x | 0) % 120; }
+  /** Rests, then drags Flash towards itself for a while: against you on the ground, a free lift in the air. */
+  update(p) {
+    this.t++; this.x = this.d.x + Math.sin(this.t * 0.018) * this.get('range'); this.y = this.d.y + Math.sin(this.t * 0.04) * 8;
+    const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy) || 1, k = this.get('pull') * (1 - d / 330), c = this.t % 200; this.dir = Math.sign(dx) || 1;
+    this.on = c > 70 && c < 176; if (c === 71 && this.sees(p, 420, 300)) this.w.sound('hum', this.x, this.y);
+    if (this.on && d < 300 && p.canAct && p.mode !== 'grind') { if (p.grounded) p.gsp -= Math.sign(dx) * 0.17 * k * Math.cos(p.angle); else { p.vx -= (dx / d) * 0.16 * k; p.vy -= (dy / d) * 0.2 * k; } }
+    this.fight(p);
+  }
+});
+
 define('lancer', { label: 'Lancer (shielded)', group: 'Enemies', w: 56, h: 52, props: walkProps }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 19; this.hh = 25; this.points = 300; this.state = 'walk'; this.behind = 0; settle(this); }
   go(s) { this.state = s; this.t = 0; }
@@ -695,10 +811,10 @@ define('wraith', { label: 'Glitch wraith', group: 'Enemies', w: 44, h: 52, props
 // ---------------------------------------------------------------- boss
 
 /** Shared by every boss: arena walls, camera lock, health, contact rules and the ending. */
-class Boss extends Enemy {
+export class Boss extends Enemy {
   constructor(w, d) {
     super(w, d); this.isBoss = true; this.always = true; this.hw = 34; this.hh = 34; this.hp = this.maxHp = this.get('hp'); this.homing = false; this.points = 5000;
-    this.state = 'sleep'; this.x0 = d.x - this.get('width') / 2; this.x1 = d.x + this.get('width') / 2; this.floor = d.y; this.y = this.py = d.y - 520; this.eye = 0; this.phase2 = false; this.last = '';
+    this.state = 'sleep'; this.x0 = d.x - this.get('width') / 2; this.x1 = d.x + this.get('width') / 2; this.floor = d.y; this.y = this.py = d.y - 520; this.eye = 0; this.phase2 = false; this.last = ''; this.sink = 0.5;
   }
   go(s) { this.state = s; this.t = 0; }
   wake() {
@@ -713,17 +829,21 @@ class Boss extends Enemy {
   get quick() { return this.phase2 ? 1.35 : 1; }
   get hoverY() { return this.floor - this.get('top'); }
   glide(tx, ty, k = 0.06) { this.x += clamp((tx - this.x) * k, -8, 8) * this.quick; this.y += clamp((ty - this.y) * k, -8, 8) * this.quick; }
+  /** On the way in: 120 frames, then the first attack. */
+  arrive() { this.glide(this.d.x, this.hoverY, 0.05); }
+  /** Between two attacks. */
+  rest() { this.glide(this.d.x + Math.sin(this.w.frame * 0.02) * 220, this.hoverY + Math.sin(this.w.frame * 0.06) * 12); }
   update(p) {
     this.t++; this.px = this.x; this.py = this.y;
     this.homing = !['sleep', 'enter', 'dying'].includes(this.state);
     if (this.state === 'sleep') { if (p.x > this.x0 + 200 && p.x < this.x1 && Math.abs(p.y - this.floor) < 400 && p.canAct) this.wake(); return; }
     if (this.state === 'dying') {
-      this.y += 0.5; if (this.t % 7 === 0) this.w.effect('explode', this.x + this.w.rng.range(-50, 50), this.y + this.w.rng.range(-50, 50)); if (this.t % 10 === 0) this.w.shake(6);
-      if (this.t > 130) { this.w.effect('bigexplode', this.x, this.y); this.w.shake(18); this.w.score(this.points, this.x, this.y, String(this.points)); this.w.scatterVolts(this.x, this.y - 20, 24); this.w.stats.kills++; this.remove(); }
+      this.y += this.sink; if (this.t % 7 === 0) this.w.effect('explode', this.x + this.w.rng.range(-50, 50), this.y + this.w.rng.range(-50, 50)); if (this.t % 10 === 0) this.w.shake(6);
+      if (this.t > 130) { this.w.effect('bigexplode', this.x, this.y); this.w.shake(18); this.w.score(this.points, this.x, this.y, String(this.points)); this.w.scatterVolts(this.x, this.y - 20, 24); this.w.stats.kills++; this.remove(); this.after?.(); }
       return;
     }
-    if (this.state === 'enter') { this.glide(this.d.x, this.hoverY, 0.05); this.eye = Math.min(1, this.t / 90); if (this.t === 60) this.w.score(0, this.x, this.y - 70, this.title); if (this.t > 120) this.next(); }
-    else if (this.state === 'idle') { this.glide(this.d.x + Math.sin(this.w.frame * 0.02) * 220, this.hoverY + Math.sin(this.w.frame * 0.06) * 12); if (this.t > 70 / this.quick) this.next(); }
+    if (this.state === 'enter') { this.arrive(p); this.eye = Math.min(1, this.t / 90); if (this.t === 60) this.w.score(0, this.x, this.y - 70, this.title); if (this.t > 120) this.next(); }
+    else if (this.state === 'idle') { this.rest(p); if (this.t > 70 / this.quick) this.next(); }
     else this.attack(p, this.quick);
     this.x = clamp(this.x, this.x0 + 50, this.x1 - 50);
     if (this.state !== 'enter') this.fight(p);
@@ -746,7 +866,7 @@ class Boss extends Enemy {
     return false;
   }
 }
-const bossProps = (hp, top) => ({ width: num('Arena width', 900, 640, 1600, 20), hp: num('Hits', hp, 1, 30), top: num('Hover height', top, 100, 320, 10) });
+export const bossProps = (hp, top) => ({ width: num('Arena width', 900, 640, 1600, 20), hp: num('Hits', hp, 1, 30), top: num('Hover height', top, 100, 320, 10) });
 
 define('warden', { label: 'Boss: Null Warden', group: 'Enemies', w: 110, h: 110, props: bossProps(8, 190) }, class extends Boss {
   constructor(w, d) { super(w, d); this.title = 'NULL WARDEN'; this.song = 'boss'; this.attacks = ['sweep', 'slam', 'volley']; }
@@ -801,10 +921,44 @@ define('tempest', { label: 'Boss: The Tempest', group: 'Enemies', w: 130, h: 110
   }
 });
 
+define('lodestar', { label: 'Boss: The Lodestar', group: 'Enemies', w: 130, h: 120, props: { ...bossProps(10, 200), ceiling: num('Ceiling height', 400, 300, 600, 10) } }, class extends Boss {
+  constructor(w, d) { super(w, d); this.title = 'THE LODESTAR'; this.song = 'lodestar'; this.points = 10000; this.attacks = ['sweep', 'ring', 'flip']; this.charge = 0; }
+  go(s) { super.go(s); this.charge = 0; if (s === 'dying') this.w.player.setGravity(1); }
+  next() { if (!this.last) { this.last = 'flip'; this.side = 1; this.n = 0; this.go('flip'); } else super.next(); } // opens with what is new
+  attack(p, quick) {
+    switch (this.state) {
+      case 'flip': { // floor and ceiling trade places
+        const at = Math.round(66 / quick); this.glide(this.d.x, this.hoverY, 0.06); this.charge = clamp(this.t / at, 0, 1); this.to = -p.grav;
+        if (this.t === 6) this.w.sound('charged', this.x, this.y);
+        if (this.t === at) { p.setGravity(-p.grav); this.w.shake(9); this.w.effect('ring', this.x, this.y); }
+        if (this.t > at) this.charge = 0;
+        if (this.t > at + 44) { if (this.phase2 && ++this.n < 2) this.t = 0; else this.go('idle'); }
+        break;
+      }
+      case 'sweep': // along whichever side Flash stands on
+        if (this.t === 1) this.lane = p.grav > 0 ? this.floor - 50 : this.floor - this.get('ceiling') + 50;
+        if (this.t < 52) this.glide(this.side < 0 ? this.x0 + 70 : this.x1 - 70, this.lane, 0.09);
+        else {
+          if (this.t === 52) this.w.sound('dash', this.x, this.y);
+          this.x += -this.side * 7.4 * quick; this.y = approach(this.y, this.lane, 2);
+          if (this.x < this.x0 + 62 || this.x > this.x1 - 62) { if (this.phase2 && ++this.n < 2) { this.side *= -1; this.t = 24; } else this.go('idle'); }
+        }
+        break;
+      case 'ring': { // every other ring leaves the gap where Flash is
+        const every = Math.round(48 / quick), n = this.phase2 ? 11 : 9; this.glide(this.d.x + this.side * 160, this.hoverY, 0.05);
+        if (this.t > 30 && this.t % every === 0 && this.t <= 30 + every * (this.phase2 ? 4 : 3)) { const a = Math.atan2(p.y - this.y, p.x - this.x) + (++this.n % 2 ? Math.PI / n : 0); for (let i = 0; i < n; i++) this.shoot(a + (i / n) * TAU, 3.1 * quick); this.w.effect('zap', this.x, this.y, { snd: 'orb' }); }
+        if (this.t > 60 + every * 4) this.go('idle');
+        break;
+      }
+    }
+  }
+});
+
 export function createEntities(w, d) {
   const C = REGISTRY[d.type];
   if (!C) return [];
-  if (d.type === 'volts') return voltPositions(d).map(([x, y]) => new Volt(w, { type: 'volt', x, y }));
-  return [new C(w, d)];
+  if (d.type === 'volts') return voltPositions(d).map(([x, y]) => new Volt(w, { type: 'volt', x, y, look: d.look }));
+  const e = new C(w, d); e.px = e.x; e.py = e.y; // many stand a little above the point they are placed at
+  return [e];
 }
 export { LooseVolt };

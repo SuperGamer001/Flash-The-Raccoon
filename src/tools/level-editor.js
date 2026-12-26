@@ -8,10 +8,12 @@ import { askText, askYes } from './dialog.js';
 import { ThemePanel } from './theme-panel.js';
 import { World } from '../game/world.js';
 import { emptyLevel, normalizeLevel, pieceOutline, levelBounds, zoneIndexAt, corruptionAt } from '../game/level.js';
-import { REGISTRY, prop, voltPositions } from '../game/entities.js';
+import { REGISTRY, prop, roleOf, voltPositions } from '../game/entities.js';
 import { validateLevel } from '../game/validate.js';
 import { flatten } from '../physics/geometry.js';
 import { DECOR } from '../render/sprites.js';
+import { WILD_DECOR } from '../render/wild-sprites.js';
+import { isWild } from '../render/theme-schema.js';
 import { css, mix } from '../core/pixels.js';
 import { isTyping } from '../core/input.js';
 import { isMod, combo, TOKENS } from '../core/hints.js';
@@ -19,6 +21,13 @@ import { isMod, combo, TOKENS } from '../core/hints.js';
 const LISTS = ['entities', 'decor', 'loops', 'rails', 'terrain'];
 const TABS = { edit: 'Selection', level: 'Level', themes: 'Themes', checks: 'Checks' };
 const clone = (o) => structuredClone(o);
+const MARKS = { switch: '⇄', meteor: '☄', tide: '≋' }; // things with nothing to see until the game runs
+const WILD = { Pickups: 'Wild pickups and flow', Flow: 'Wild pickups and flow', Movement: 'Wild movement', Platforms: 'Wild platforms', Hazards: 'Wild hazards', Enemies: 'Wild beasts' };
+/** Show what hides, sleeps or comes and goes. */
+function pose(e) {
+  if (e.isBoss) { e.state = 'editor'; if (e.type !== 'gravelmaw') e.y = e.py = e.stand ?? e.floor - 60; } if (e.type === 'wraith') e.vis = 1; if (e.type === 'lightning') e.warn = 0.6; if (e.type === 'geyser') e.level = 0.6;
+  if (e.type === 'mole') { e.up = 1; e.place(); e.px = e.x; e.py = e.y; } if (e.type === 'boulder') Object.defineProperty(e, 'next', { value: 45 }); if (e.type === 'pike') { e.out = true; e.y = e.py = e.d.y - 16; e.a = -0.5 * e.dir; }
+}
 
 export function open(app, el) { return new LevelEditor(app, el); }
 
@@ -119,7 +128,7 @@ class LevelEditor {
     try {
       this.world = new World(L, { physics: this.app.physics, animations: this.app.animations, seed: 1 });
       const byData = new Map(this.world.entities.map((e) => [e.d, e])); this.inst = new Map(L.entities.map((e, i) => [e, byData.get(this.world.level.entities[i])]));
-      for (const e of this.world.entities) { if (e.isBoss) e.state = 'editor'; if (e.type === 'wraith') e.vis = 1; if (e.type === 'lightning') e.warn = 0.6; }
+      for (const e of this.world.entities) pose(e);
       if (!live) this.problems = validateLevel(L, this.app.themes);
     } catch (e) { this.problems = [{ text: 'The level cannot be built: ' + e.message, x: L.start.x, y: L.start.y }]; }
     this.mapArt = null; this.invalidate();
@@ -199,7 +208,7 @@ class LevelEditor {
       if (z > 0.15) for (const e of this.world.entities) { const b = e.box; rect({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }, '#8dffb088'); }
     }
 
-    for (const e of L.entities) if (this.has(e) || ['switch', 'meteor', 'tide'].includes(e.type)) this.gizmo(e, this.has(e));
+    for (const e of L.entities) if (this.has(e) || roleOf(e.type) in MARKS) this.gizmo(e, this.has(e));
     // Flash marks the start
     const st = L.start; ctx.save(); ctx.setTransform(z, 0, 0, z, X(st.x), Y(st.y)); this.r.drawCell(ctx, this.r.sheets.right, 0, 0, 0); ctx.restore(); if (z > 0.12) label('Start', X(st.x) - 18 * u, Y(st.y) - 34 * z - 20 * u, '#8dffb0');
 
@@ -231,12 +240,20 @@ class LevelEditor {
   gizmo(e, on) {
     const { X, Y, line, label, rect, z, u } = this.pen, p = (k) => prop(e, k), c = on ? '#ffe23a' : '#ffe23a99', box = (w, up, down) => rect({ x0: e.x - w / 2, y0: e.y - up, x1: e.x + w / 2, y1: e.y + down }, c, true);
     if (X(e.x) < -9000 || X(e.x) > this.S.v.w + 2000) return;
-    switch (e.type) {
+    const road = (pts) => line(pts, c, 2, false, [5, 4]), dir = () => +p('dir');
+    switch (roleOf(e.type)) {
+      case 'vine': { const l = p('length'), a = Math.max(8, p('swing')) * Math.PI / 180; road(Array.from({ length: 21 }, (_, i) => { const q = a * (i / 10 - 1); return [e.x + Math.sin(q) * l, e.y + Math.cos(q) * l]; })); break; }
+      case 'leaf': { const d = p('drop'); road(Array.from({ length: Math.ceil(d / 20) + 1 }, (_, i) => { const s = Math.min(d, i * 20); return [e.x + Math.sin((s / 260) * Math.PI) * p('sway'), e.y + s]; })); break; }
+      case 'pike': road(Array.from({ length: 21 }, (_, i) => { const q = i / 20; return [e.x + p('range') * q, e.y + 24 - (p('height') + 24) * 4 * q * (1 - q)]; })); break;
+      case 'boulder': road([[e.x, e.y], [e.x + dir() * p('range'), e.y]]); if (z > 0.15) label(dir() > 0 ? 'Rolls →' : '← Rolls', X(e.x) - 24 * u, Y(e.y) - 52 * u, c); break;
+      case 'mole': if (p('range')) road([[e.x - p('range'), e.y], [e.x + p('range'), e.y]]); break;
+      case 'snapper': box(100, p('reach') + 20, 0); break;
+      case 'water': box(p('width'), 0, p('height')); if (p('flow') && z > 0.15) label(p('flow') > 0 ? 'Current →' : '← Current', X(e.x) - 30 * u, Y(e.y) + 8 * u, c); break;
       case 'switch': line([[e.x, e.y - p('h') / 2], [e.x, e.y + p('h') / 2]], c, 3); if (z > 0.3) label(`→${p('right').toUpperCase()}  ←${p('left').toUpperCase()}`, X(e.x) + 6 * u, Y(e.y) - 8 * u, c); break;
-      case 'fan': box(p('width'), p('height'), 0); break;
-      case 'meteor': box(p('width'), p('fall'), 0); if (z > 0.15) label('Falling debris', X(e.x) - 38 * u, Y(e.y) - 9 * u, c); break;
+      case 'fan': case 'geyser': box(p('width'), p('height'), 0); break;
+      case 'meteor': box(p('width'), p('fall'), 0); if (z > 0.15) label(e.type === 'chestnuts' ? 'Falling chestnuts' : 'Falling debris', X(e.x) - 38 * u, Y(e.y) - 9 * u, c); break;
       case 'tide': line([[e.x, e.y - 260], [e.x, e.y + 60]], '#ff3df0', 3); if (z > 0.15) label('Chase starts', X(e.x) + 6 * u, Y(e.y - 240), '#ff9af4'); if (on) { line([[e.x, e.y], [e.x + p('length'), e.y]], '#ff3df0', 2, false, [10, 6]); line([[e.x + p('length'), e.y - 260], [e.x + p('length'), e.y + 60]], '#ff3df0', 3); line([[e.x - p('lead'), e.y - 200], [e.x - p('lead'), e.y + 40]], '#41f0ff', 2, false, [4, 4]); } break;
-      case 'platform': { const m = p('mode'), r = p('range'); if (m === 'x') line([[e.x - r, e.y], [e.x + r, e.y]], c, 2, false, [5, 4]); if (m === 'ferry') line([[e.x, e.y], [e.x + r, e.y]], c, 2, false, [5, 4]); if (m === 'y') line([[e.x, e.y - r], [e.x, e.y + r]], c, 2, false, [5, 4]); if (m === 'circle') line(Array.from({ length: 41 }, (_, i) => [e.x + Math.cos(i * 0.157) * r, e.y + Math.sin(i * 0.157) * r]), c, 2, false, [5, 4]); break; }
+      case 'platform': { const m = p('mode'), r = p('range'); if (m === 'x') line([[e.x - r, e.y], [e.x + r, e.y]], c, 2, false, [5, 4]); if (m === 'ferry' || m === 'river') line([[e.x, e.y], [e.x + r, e.y]], c, 2, false, [5, 4]); if (m === 'y') line([[e.x, e.y - r], [e.x, e.y + r]], c, 2, false, [5, 4]); if (m === 'circle') line(Array.from({ length: 41 }, (_, i) => [e.x + Math.cos(i * 0.157) * r, e.y + Math.sin(i * 0.157) * r]), c, 2, false, [5, 4]); break; }
       case 'spring': { // where a launch from here would carry you, ignoring input
         const a = (p('angle') * Math.PI) / 180, pts = []; let x = e.x, y = e.y - 30, vx = Math.sin(a) * p('power'), vy = -Math.cos(a) * p('power'); if (Math.abs(Math.cos(a)) < 0.2) break; for (let i = 0; i < 90; i++) { pts.push([x, y]); vy += this.app.physics.gravity; x += vx; y += vy; } line(pts, c, 1.5, false, [4, 4]); break; }
       case 'cannon': { // the flight, ignoring input
@@ -245,7 +262,7 @@ class LevelEditor {
       case 'gust': box(p('width'), p('height') / 2, p('height') / 2); if (z > 0.15) label(+p('dir') > 0 ? 'Jet stream →' : '← Jet stream', X(e.x - p('width') / 2) + 6 * u, Y(e.y - p('height') / 2) + 4 * u, c); break;
       case 'lightning': box(p('width'), p('height'), 0); break;
       case 'ray': box(p('range') * 2, 9, 9); break;
-      case 'warden': case 'tempest': box(p('width') ?? 900, 330, 0); break;
+      case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': box(p('width') ?? 900, 330, 0); break;
       case 'volts': voltPositions(e).forEach(([x, y], i, all) => { if (i) line([all[i - 1], [x, y]], '#ffe23a66'); }); break;
       case 'gazer': box(p('range') * 2, 6, 6); break;
       case 'wraith': box(p('roam') * 2, 60, 60); break;
@@ -397,10 +414,13 @@ class LevelEditor {
 
   buildPalette() {
     const groups = { 'Ground and track': [['draw:terrain', 'Draw terrain'], ['draw:rails', 'Draw rail'], ...Object.entries(SHAPES).map(([k, s]) => ['shape:' + k, s.label])] };
-    for (const [k, c] of Object.entries(REGISTRY)) (groups[c.def.group] ??= []).push(['entities:' + k, c.def.label]);
-    groups.Scenery = Object.entries(DECOR).map(([k, d]) => ['decor:' + k, d.label]);
-    const items = [], filter = h('input', { type: 'search', placeholder: 'Find an object', style: 'width:100%', oninput: () => { const q = filter.value.toLowerCase(); for (const [b, s] of items) b.hidden = !s.toLowerCase().includes(q); for (const g of this.palette.querySelectorAll('.pal')) g.previousSibling.hidden = g.hidden = ![...g.children].some((b) => !b.hidden); } });
-    this.palette.replaceChildren(filter, ...Object.entries(groups).flatMap(([g, list]) => [h('h4', g), h('div.pal', list.map(([item, label]) => { const b = h('button', { title: label, onclick: () => { b.blur(); const on = this.mode?.item === item; this.setMode(on ? null : item.startsWith('draw:') ? { item, kind: item.slice(5), pts: [] } : { item }); } }, this.thumb(item), h('span', label)); b.dataset.item = item; items.push([b, label]); return b; }))]));
+    const things = Object.entries(REGISTRY), scenery = Object.entries(DECOR).map(([k, d]) => ['decor:' + k, d.label, k in WILD_DECOR]);
+    for (const [k, { def }] of things) if (!def.wild) (groups[def.group] ??= []).push(['entities:' + k, def.label]);
+    groups.Scenery = scenery.filter((d) => !d[2]);
+    for (const [k, { def }] of things) if (def.wild) (groups[WILD[def.group]] ??= []).push(['entities:' + k, def.label]); // what belongs on the planet's ground
+    groups['Wild scenery'] = scenery.filter((d) => d[2]);
+    const items = [], filter = h('input', { type: 'search', placeholder: 'Find an object, or "wild"', style: 'width:100%', oninput: () => { const q = filter.value.toLowerCase(); for (const [b, s] of items) b.hidden = !s.toLowerCase().includes(q); for (const g of this.palette.querySelectorAll('.pal')) g.previousSibling.hidden = g.hidden = ![...g.children].some((b) => !b.hidden); } });
+    this.palette.replaceChildren(filter, ...Object.entries(groups).flatMap(([g, list]) => [h('h4', g), h('div.pal', list.map(([item, label]) => { const b = h('button', { title: label, onclick: () => { b.blur(); const on = this.mode?.item === item; this.setMode(on ? null : item.startsWith('draw:') ? { item, kind: item.slice(5), pts: [] } : { item }); } }, this.thumb(item), h('span', label)); b.dataset.item = item; items.push([b, `${g} ${label}`]); return b; }))]));
     this.r.level = this.S.level ?? this.r.level; this.painted = null;
   }
   /** Palette picture, drawn by the game's renderer. Cached for the session. */
@@ -408,11 +428,11 @@ class LevelEditor {
     const cache = (this.S.thumbs ??= new Map()); if (cache.has(item)) return cache.get(item);
     const c = h('canvas', { width: 84, height: 52 }), q = c.getContext('2d'), [group, type] = item.split(':');
     if (group === 'draw' || type === 'zone') { q.strokeStyle = '#9af4ff'; q.lineWidth = 2; q.beginPath(); (type === 'zone' ? [[42, 6], [42, 46], [42, 6], [66, 6], [60, 13], [66, 20], [42, 20]] : type === 'rails' ? [[10, 20], [30, 32], [54, 32], [74, 20]] : [[12, 34], [30, 14], [56, 20], [72, 40], [12, 34]]).forEach((p, i) => q[i ? 'lineTo' : 'moveTo'](...p)); q.stroke(); cache.set(item, c); return c; }
-    const L = normalizeLevel({ ...emptyLevel(), terrain: [], zones: [{ x: -1e5, theme: Object.keys(this.app.themes)[0], corruption: 0 }], start: { x: 0, y: 5000 } }), { kind, o } = make(L, item, 0, 0, ''); if (o.type === 'volts') o.count = 3; L[kind].push(o);
+    const T = this.app.themes, wild = REGISTRY[type]?.def.wild || type in WILD_DECOR, L = normalizeLevel({ ...emptyLevel(), terrain: [], zones: [{ x: -1e5, theme: (wild && Object.keys(T).find((k) => isWild(T[k]) && T[k].weather !== 'snow')) || Object.keys(T)[0], corruption: 0 }], start: { x: 0, y: 5000 } }), { kind, o } = make(L, item, 0, 0, ''); if (o.type === 'volts') o.count = 3; L[kind].push(o);
     const b = boundsOf(kind, o), w = b.x1 - b.x0 + 10, hh = b.y1 - b.y0 + 10, s = Math.min(1.5, 84 / w, 52 / hh), v = { zoom: s, w: 84, h: 52, x: (b.x0 + b.x1) / 2 - 42 / s, y: (b.y0 + b.y1) / 2 - 26 / s };
-    this.r.setLevel(L); const world = new World(L, { physics: this.app.physics, animations: this.app.animations }); for (const e of world.entities) { if (e.isBoss) e.state = 'editor'; if (e.type === 'wraith') e.vis = 1; if (e.type === 'lightning') e.warn = 0.6; if (e.type === 'laser') e.live = true; }
+    this.r.setLevel(L); const world = new World(L, { physics: this.app.physics, animations: this.app.animations }); for (const e of world.entities) { pose(e); if (e.type === 'laser') e.live = true; }
     this.r.renderEditor(q, world, v, { backdrop: 0, ms: 1e9 });
-    if (['switch', 'meteor', 'tide'].includes(o.type)) { q.font = '26px "Segoe UI Symbol", sans-serif'; q.textAlign = 'center'; q.fillStyle = '#ffe23a'; q.fillText({ switch: '⇄', meteor: '☄', tide: '≋' }[o.type], 42, 35); }
+    const mark = MARKS[roleOf(o.type)]; if (mark) { q.font = '26px "Segoe UI Symbol", sans-serif'; q.textAlign = 'center'; q.fillStyle = '#ffe23a'; q.fillText(mark, 42, 35); }
     c.box = { x0: v.x, y0: v.y }; c.scaleUsed = s;
     // keep the plain backdrop see-through, so the picture also works as the placing ghost
     const d = q.getImageData(0, 0, 84, 52), px = new Uint32Array(d.data.buffer); for (let i = 0; i < px.length; i++) if (px[i] === 0xff1c0b0e) px[i] = 0; q.putImageData(d, 0, 0);
@@ -455,9 +475,9 @@ class LevelEditor {
       else if (one && !o.points) out.push(this.num('X', o.x, (v) => { o.x = v; }), this.num('Y', o.y, (v) => { o.y = v; }));
       if (k === 'loops') out.push(this.num('Radius', o.r, each((q, v) => { q.r = Math.max(60, v); }), { min: 60, max: 600, step: 10 }), this.themeField(all), h('p.dim', 'The bottom must touch flat ground. Rough guide: enter at a speed of 10 or more for a radius of 190.'));
       if (def) for (const [key, p] of Object.entries(def.props)) { const v = prop(o, key), set = each((q, n) => { if (n === p.value) delete q[key]; else q[key] = n; }); out.push(p.kind === 'number' ? this.num(p.label, v, set, p) : p.kind === 'select' ? this.choose(p.label, v, p.options.map((q) => [q, key === 'dir' ? (q > 0 ? 'right' : 'left') : String(q)]), set) : this.text(p.label, v, set)); }
-      if (def && o.type === 'sign') out.push(h('p.dim', `Write ${TOKENS.map((t) => `{${t}}`).join(' ')} for a button. The sign shows the name it has on the player's keyboard or gamepad.`));
-      if (k === 'decor') out.push(this.choose('Layer', o.layer === 'front' ? 'front' : 'back', [['back', 'Behind Flash'], ['front', 'In front of Flash']], each((q, v) => { q.layer = v; })), this.check('Flipped', o.flip, each((q, v) => { q.flip = v; })), this.themeField(all));
-      if (k === 'terrain') out.push(this.choose('Collision layer', o.layer ?? 'both', [['both', 'Always solid'], ['a', 'Layer A only'], ['b', 'Layer B only']], each((q, v) => { if (v === 'both') delete q.layer; else q.layer = v; })), this.check('One-way (jump through)', o.oneway || o.open, each((q, v) => { if (v) q.oneway = true; else delete q.oneway; if (!v) delete q.open; })), this.check('Scenery only', o.ghost, each((q, v) => { if (v) q.ghost = true; else delete q.ghost; })), this.themeField(all), o.layer ? h('p.dim', 'Flash starts on layer A. Layer switches change it.') : null);
+      if (def && roleOf(o.type) === 'sign') out.push(h('p.dim', `Write ${TOKENS.map((t) => `{${t}}`).join(' ')} for a button. The sign shows the name it has on the player's keyboard or gamepad.`));
+      if (k === 'decor') out.push(this.choose('Layer', o.layer === 'front' ? 'front' : 'back', [['back', 'Behind Flash'], ['front', 'In front of Flash']], each((q, v) => { q.layer = v; })), this.check('Hangs from a ceiling', !!o.up, each((q, v) => { if (v) q.up = true; else delete q.up; })), this.check('Flipped', o.flip, each((q, v) => { q.flip = v; })), this.themeField(all));
+      if (k === 'terrain') out.push(this.choose('Collision layer', o.layer ?? 'both', [['both', 'Always solid'], ['a', 'Layer A only'], ['b', 'Layer B only']], each((q, v) => { if (v === 'both') delete q.layer; else q.layer = v; })), this.check('One-way (jump through)', o.oneway || o.open, each((q, v) => { if (v) q.oneway = true; else delete q.oneway; if (!v) delete q.open; })), this.check('Scenery only', o.ghost, each((q, v) => { if (v) q.ghost = true; else delete q.ghost; })), o.open ? null : this.check('Plated underside (to run on upside down)', o.under, each((q, v) => { if (v) q.under = true; else delete q.under; })), this.themeField(all), o.layer ? h('p.dim', 'Flash starts on layer A. Layer switches change it.') : null);
       if (k === 'rails') out.push(this.themeField(all));
       if (one && o.points) out.push(h('p.dim', `${o.points.length} points${this.verts.size ? `, ${this.verts.size} chosen` : ''}. A stretch between two smooth points is a curve, everything else is straight.`), h('div.row', btn('Corner / smooth', () => this.toggleSmooth(), 'S')));
     }
@@ -475,7 +495,7 @@ class LevelEditor {
       this.choose('Music', L.music, this.songs(), (v) => { L.music = v; }), this.slider('Win heals', L.restore, (v) => { L.restore = v; }, 0.3), this.num('Target time (s)', L.par, (v) => { L.par = v; }, { min: 30, max: 1800, step: 5 }), h('div.row', h('button', { onclick: () => { this.select([{ k: 'start', o: L.start }]); this.lookAt(L.start.x, L.start.y); } }, 'Go to start'), h('button', { onclick: () => { const v = this.S.v, x = v.x + v.w / v.zoom / 2, y = v.y + v.h / v.zoom / 2; Object.assign(L.start, this.landed('start', L.start, Math.round(x), Math.round(y))); this.commit(); } }, 'Move start to view')),
       h('h4', 'Zones'), L.zones.map((z) => h('div', { style: 'border:1px solid var(--line);border-radius:6px;padding:4px 8px;margin:6px 0' }, this.text('Name', z.name ?? '', (v) => { z.name = v; }), this.choose('Theme', z.theme, Object.entries(this.app.themes).map(([q, t]) => [q, t.label ?? q]), (v) => { z.theme = v; }), this.slider('Corruption', z.corruption, (v) => { z.corruption = v; }), this.songField(z), h('div.row', h('button', { onclick: () => { this.select([{ k: 'zones', o: z }]); this.lookAt(z.x, this.S.v.y + this.S.v.h / this.S.v.zoom / 2); } }, `Go to x ${Math.round(z.x)}`)))),
       h('button', { onclick: () => { const v = this.S.v, x = Math.round(v.x + v.w / v.zoom / 2), z = L.zones[zoneIndexAt(L, x)]; const n = { x, theme: z.theme, corruption: Math.round(corruptionAt(L, x) * 100) / 100, name: 'NEW ZONE' }; L.zones.push(n); this.commit(); } }, 'Add a zone here'),
-      h('h4', 'Contents'), h('p.dim', `${L.terrain.length} terrain pieces, ${L.loops.length} loops, ${L.rails.length} rails, ${count('Enemies')} enemies, ${count('Hazards')} hazards, ${this.world.voltTotal} volts, ${L.decor.length} scenery`),
+      h('h4', 'Contents'), h('p.dim', `${L.terrain.length} terrain pieces, ${L.loops.length} loops, ${L.rails.length} rails, ${count('Enemies')} enemies and beasts, ${count('Hazards')} hazards, ${this.world.voltTotal} volts, ${L.decor.length} scenery`),
     ];
   }
 

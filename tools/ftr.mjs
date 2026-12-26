@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { World } from '../src/game/world.js';
 import { normalizeLevel, emptyLevel, pieceOutline, loopSegments, levelBounds, buildCollision, corruptionAt } from '../src/game/level.js';
-import { REGISTRY, voltPositions, prop } from '../src/game/entities.js';
+import { REGISTRY, voltPositions, prop, roleOf } from '../src/game/entities.js';
 import { validateLevel } from '../src/game/validate.js';
 import { validateAnimations, STATE_INFO } from '../src/game/animator.js';
 import { formatAnimations, formatLevel, formatThemes, formatMusic, formatSounds } from '../src/tools/format.js';
@@ -25,7 +25,7 @@ const file = (p) => (path.isAbsolute(p) ? p : path.join(ROOT, p));
 const json = (p) => JSON.parse(fs.readFileSync(file(p), 'utf8'));
 const args = process.argv.slice(2), opt = {}, pos = [];
 for (const a of args) { const m = /^--([\w-]+)(?:=(.*))?$/.exec(a); if (m) opt[m[1]] = m[2] ?? true; else pos.push(a); }
-const levelFile = (n = 'level1') => (n.endsWith('.json') ? n : `data/levels/${n}.json`);
+const levelFile = (n = 'level1') => (/[\\/]/.test(n) ? n : `data/levels/${n.replace(/\.json$/, '')}.json`); // a name, or a path
 const data = () => ({ physics: json('data/physics.json'), animations: json('data/animations.json') });
 
 const commands = {
@@ -81,9 +81,10 @@ const commands = {
     for (const e of level.entities) {
       if (e.type === 'volts') { for (const [vx, vy] of voltPositions(e)) buf.px(X(vx), Y(vy), '#ffe94a'); continue; }
       const def = REGISTRY[e.type].def, w = Math.max(2, (prop(e, 'width') ?? def.w) / s);
-      if (e.type === 'fan') buf.frame(X(e.x) - w / 2, Y(e.y - prop(e, 'height')), w, prop(e, 'height') / s, '#5affa0');
+      if (e.type === 'fan' || e.type === 'geyser') buf.frame(X(e.x) - w / 2, Y(e.y - prop(e, 'height')), w, prop(e, 'height') / s, '#5affa0');
+      else if (e.type === 'water') buf.frame(X(e.x) - w / 2, Y(e.y), w, prop(e, 'height') / s, '#4aa0ff'); else if (e.type === 'vine') buf.line(X(e.x), Y(e.y), X(e.x), Y(e.y + prop(e, 'length')), '#5affa0');
       else buf.rect(X(e.x) - w / 2, Y(e.y) - 1, w, 3, col[def.group]);
-      if (['checkpoint', 'goal', 'warden', 'tempest', 'board', 'tide', 'cannon'].includes(e.type)) plotText(buf, e.type.slice(0, 5), X(e.x) - 12, Y(e.y) - 12, col[def.group]);
+      if (['checkpoint', 'goal', 'warden', 'tempest', 'lodestar', 'board', 'tide', 'cannon', 'flip', 'portal', 'tusker', 'gravelmaw'].includes(roleOf(e.type))) plotText(buf, e.type.slice(0, 5), X(e.x) - 12, Y(e.y) - 12, col[def.group]);
     }
     buf.rect(X(level.start.x) - 2, Y(level.start.y) - 4, 4, 6, '#ffffff');
     const out = file(opt.out ?? `captures/map-${path.basename(name ?? 'level1', '.json')}.png`);

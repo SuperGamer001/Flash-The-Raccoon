@@ -1,0 +1,81 @@
+# Publish a release on GitHub with a tag such as v0.1 or v1.2.3, and this builds the Windows
+# and the Mac installer and attaches both to that release. If a run fails, "Run workflow" on
+# the Actions page does it again for a tag you type in.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing release, such as v0.1
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+concurrency:
+  group: release-${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  build:
+    name: Installer for ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.event.release.tag_name, 'v') && contains(github.event.release.tag_name, '.'))
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, target: --win }
+          - { name: Mac, os: macos-latest, target: --mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The installer and the game carry the number of the tag: v0.1 becomes 0.1.0.
+      - name: Read the version from the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))?(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The tag $TAG is not a version such as v0.1 or v1.2.3"; exit 1
+          fi
+          echo "VERSION=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[4]:-0}${BASH_REMATCH[5]}" >> "$GITHUB_ENV"
+      - name: Build the installer
+        run: npm run installer -- ${{ matrix.target }} -c.extraMetadata.version="$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.name }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  attach:
+    name: Attach to the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" installers/* --clobber --repo "$GITHUB_REPOSITORY"

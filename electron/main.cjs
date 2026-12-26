@@ -55,18 +55,21 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('ftr:list', async (_e, dir) => { const full = inside(dir + '/x', ['data', 'captures']); if (!full) return []; try { return (await fs.promises.readdir(path.dirname(full))).filter((f) => f.endsWith('.json')); } catch { return []; } });
   ipcMain.on('ftr:quit', () => app.quit());
-  ipcMain.on('ftr:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
+  let full = false; // the options menu shows this, whoever changed it: the menu itself, F11 or the green button of a Mac
+  const setFull = (on) => { if (drive) tellFull(on); else win.setFullScreen(on); }, tellFull = (on) => { full = on; win.webContents.send('ftr:fullscreen', on); }; // automated runs only pretend, so they never cover the screen
+  ipcMain.handle('ftr:fullscreen', (_e, on) => { if (typeof on === 'boolean' && on !== full) setFull(on); return typeof on === 'boolean' ? on : full; });
 
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null);
   const win = new BrowserWindow({
-    width: 1280, height: 720, useContentSize: true, minWidth: 640, minHeight: 360, backgroundColor: '#0b0818', title: 'Flash the Raccoon', show: !drive,
+    width: 1280, height: 720, useContentSize: true, minWidth: 640, minHeight: 360, backgroundColor: '#0b0818', icon: path.join(ROOT, 'assets', 'icon.png'), title: 'Flash the Raccoon', show: !drive,
     webPreferences: { session: store, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', additionalArguments: [`--ftr-mode=${mode}`, `--ftr-version=${app.getVersion()}`, ...(dev ? ['--ftr-dev'] : []), ...(drive ? ['--ftr-driven'] : [])] },
   });
+  win.on('enter-full-screen', () => tellFull(true)); win.on('leave-full-screen', () => tellFull(false));
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
-    if (i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    if (i.key === 'F11') { setFull(!full); e.preventDefault(); }
     if (!dev) return;
     if (i.key === 'F12') { win.webContents.toggleDevTools(); e.preventDefault(); }
     if (i.key === 'F5') { win.webContents.reload(); e.preventDefault(); }

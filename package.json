@@ -1,8 +1,9 @@
 {
   "name": "flash-the-raccoon",
   "productName": "Flash the Raccoon",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "A momentum platformer set across the falling sky-cities of a doomed future.",
+  "author": "InterLinked Creations and Planet Kodiak Games",
   "main": "electron/main.cjs",
   "type": "module",
   "private": true,
@@ -14,9 +15,53 @@
     "sound": "electron . --mode=sound",
     "test": "node --test tests/",
     "validate": "node tools/ftr.mjs validate",
-    "bot": "node tools/ftr.mjs bot"
+    "bot": "node tools/ftr.mjs bot",
+    "installer": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.planetkodiakgames.flashtheraccoon",
+    "files": [
+      "index.html",
+      "electron/**",
+      "src/**",
+      "data/**",
+      "assets/**"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "icon": "assets/icon.png",
+    "artifactName": "Flash-the-Raccoon-${version}-${os}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.games",
+      "identity": "-",
+      "hardenedRuntime": false
+    }
   }
 }

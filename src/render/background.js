@@ -4,10 +4,13 @@
 import { PixelBuffer, C, mix, bayer, rampAt } from '../core/pixels.js';
 import { VIEW_W, VIEW_H } from '../game/camera.js';
 import { Rng, clamp, noise2, hash2, TAU, mod } from '../core/math.js';
+import { isWild } from './theme-schema.js';
+import { wildLayers } from './wild-background.js';
 
 const W = VIEW_W, H = VIEW_H, K = H / 360, R = 1.35; // themes place the sun on a 640x360 picture; R is how much the sun itself grows
 
 export function buildBackground(th, seed = 1) {
+  if (isWild(th)) return { sky: paintSky(th, new Rng(seed + 5)), layers: wildLayers(th, seed, { tower }), th };
   const rng = new Rng(seed * 97 + 13);
   const layers = [];
   const add = (buf, px, py, y, drift = 0) => layers.push({ buf, px, py, y, drift });

@@ -13,8 +13,12 @@ export class Course {
     this.level = { format: 1, ...meta, zones: [], terrain: [], loops: [], rails: [], entities: [], decor: [] };
     this.rng = new Rng(meta.seed ?? 5); delete this.level.seed;
     this.n = 0; this.props = PROPS;
+    this.base = {}; this.under = 'thruster'; this.fronts = null; // how pieces end from here on, what hangs below floating ones, and which scenery may stand before Flash
     this.x = 0; this.y = 0;      // end of the last main-route island
   }
+  /** This course seen upside down: what it builds hangs overhead, for stretches where gravity is turned over. Its y counts upwards. */
+  get over() { return (this._over ??= new Overhead(this)); }
+  piece(p) { this.level.terrain.push(p); }
   id(p) { return `${p}${++this.n}`; }
   /** props: scenery to scatter from here on. extra: other zone fields, such as music. */
   zone(x, theme, corruption, name, { props, ...extra } = {}) { this.level.zones.push({ x: R(x), theme, corruption, name, ...extra }); this.props = props ?? PROPS; }
@@ -27,9 +31,25 @@ export class Course {
   /** Start an island relative to where the last main one ended. */
   next(gap, dy, opts = {}) { return new Track(this, this.x + gap, this.y + dy, { main: true, ...opts }); }
   /** Plain solid block. */
-  block(x, y, w, h, opts = {}) { this.level.terrain.push({ id: this.id('b'), points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => p.map(R)), ...opts }); }
+  block(x, y, w, h, opts = {}) { this.piece({ id: this.id('b'), points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((p) => p.map(R)), ...opts }); }
   /** Jump-through walkway. points are left to right. */
-  bridge(points, opts = {}) { this.level.terrain.push({ id: this.id('p'), open: true, points: points.map((p) => p.map(R)), ...opts }); }
+  bridge(points, opts = {}) { this.piece({ id: this.id('p'), open: true, points: points.map((p) => p.map(R)), ...opts }); }
+}
+
+const HANGS = new Set(['skitter', 'urchin', 'booster', 'turret']);
+
+class Overhead extends Course {
+  constructor(real) { super({}); this.real = real; this.rng = real.rng; }
+  id(p) { return this.real.id(p); }
+  piece(p) { this.real.piece({ ...p, under: true, points: p.points.map(([x, y, ...s]) => [x, -y, ...s]) }); }
+  bridge(points, opts = {}) { this.piece({ id: this.id('p'), points: [...points, ...points.toReversed().map(([x, y]) => [x, y + 28])].map((p) => p.map(R)), ...opts }); } // jump-through walkways only work from above
+  add(type, x, y, props = {}) {
+    const q = { ...props }; if (HANGS.has(type)) q.mount = 'ceiling';
+    if (type === 'volts') { for (const k of ['angle', 'arc']) if (q[k]) q[k] = -q[k]; } else if (type === 'spring' || type === 'hoop') q.angle = 180 - (q.angle ?? (type === 'hoop' ? 90 : 0));
+    if (type === 'spikes') q.side = 'down';
+    return this.real.add(type, x, -y, q);
+  }
+  decor(type, x, y, props = {}) { this.real.decor(type, x, -y, { ...props, up: true }); }
 }
 
 class Track {
@@ -83,7 +103,8 @@ class Track {
   do(fn) { fn(this); return this; }
 
   /** Close the shape with a rocky, engine-bearing underside. */
-  end({ depth = 170, style, flatBottom = false, decor = true } = {}) {
+  end(opts = {}) {
+    const { depth = 170, style, flatBottom = false, decor = true } = { ...this.c.base, ...opts };
     const top = flatten(this.pts, false), dense = densify(top), rng = this.c.rng, pts = this.pts.map((p) => p.map((v, i) => (i < 2 ? R(v) : v)));
     const w = this.x - this.x0, under = [];
     const topY = (x) => { let m = -Infinity; for (const p of dense) if (Math.abs(p.x - x) < 70) m = Math.max(m, p.y); return m === -Infinity ? this.y : m; };
@@ -102,11 +123,11 @@ class Track {
     const piece = { id: this.c.id('t'), points: [...pts, ...under.map((p) => p.map(R))] };
     if (this.opts.theme) piece.theme = this.opts.theme;
     if (style) piece.style = style;
-    this.c.level.terrain.push(piece);
+    this.c.piece(piece);
     if (this.opts.main) { this.c.x = this.x; this.c.y = this.y; }
     if (decor) this.dress();
     this.top = top;
-    if (!flatBottom && w > 500) for (let x = this.x0 + 220; x < this.x - 200; x += rng.range(420, 760)) this.c.decor('thruster', x, topY(x) + 40 + depth * 0.62, { layer: 'back' });
+    if (!flatBottom && w > 500 && this.c.under) for (let x = this.x0 + 220; x < this.x - 200; x += rng.range(420, 760)) this.c.decor(this.c.under, x, topY(x) + 40 + depth * 0.62, this.c.under === 'thruster' ? { layer: 'back' } : { layer: 'back', up: true });
     return this;
   }
 
@@ -114,7 +135,7 @@ class Track {
   dress() {
     const rng = this.c.rng;
     for (const [a, b, y] of this.flats) for (let x = a + rng.range(20, 90); x < b - 20; x += rng.range(80, 210)) {
-      this.c.decor(rng.pick(this.c.props), x, y, { flip: rng.chance(0.5), layer: rng.chance(0.13) ? 'front' : 'back' });
+      const type = rng.pick(this.c.props), flip = rng.chance(0.5), front = rng.chance(0.13); this.c.decor(type, x, y, { flip, layer: front && (!this.c.fronts || this.c.fronts.includes(type)) ? 'front' : 'back' });
     }
   }
 

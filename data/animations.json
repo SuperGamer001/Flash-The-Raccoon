@@ -9,6 +9,7 @@
     "sleep": {"frames":[24,25,26,27,28,29,30,31],"ticks":12,"loop":true},
     "look_up": {"frames":[32,33,34,35],"ticks":4,"loop":false},
     "crouch": {"frames":[40,41,42,43],"ticks":3,"loop":false},
+    "ride": {"frames":[42,43],"ticks":[7,7],"loop":true},
     "walk": {"frames":[48,49,50,51,52,53,54,55],"ticks":6,"loop":true},
     "jog": {"frames":[56,57,58,59,60,61,62,63],"ticks":5,"loop":true},
     "run": {"frames":[64,65,66,67,68,69,70,71],"ticks":4,"loop":true},
@@ -126,6 +127,11 @@
     "board_grind": {"anim":"board_grind"},
     "hurt": {"anim":"hurt"},
     "dead": {"anim":"knocked_out"},
+    "swim": {"anim":"swim"},
+    "tread": {"anim":"tread_water"},
+    "swing": {"anim":"bar_swing"},
+    "dangle": {"anim":"ledge_hang"},
+    "ride": {"anim":"ride"},
     "get_up": {"anim":"get_up"},
     "victory": {"anim":"victory"}
   }
