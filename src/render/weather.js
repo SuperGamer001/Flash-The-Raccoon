@@ -1,0 +1,46 @@
+// Weather in front of the scene, and the rifts corruption tears into the sky.
+// Everything is a function of time and position, so nothing has to be stored.
+
+import { hash2, mod, clamp } from '../core/math.js';
+
+const W = 640, H = 360;
+const PETALS = ['#ffffff', '#ffd9ec', '#ffb8d8', '#f4fbe0'];
+
+export function drawWeather(r, ctx, kind, cx, cy) {
+  const t = r.t;
+  if (r.wet > 0) { // rain fades in and out across zone borders
+    ctx.fillStyle = '#c8dcff';
+    for (let i = 0; i < 90 * r.wet; i++) {
+      const s = 0.7 + hash2(i, 31) * 0.6, x = mod(hash2(i, 32) * 900 - t * 4.4 * s - cx * s, W + 80) - 40, y = mod(hash2(i, 33) * 700 + t * 15 * s - cy * s, H + 40) - 20;
+      ctx.globalAlpha = 0.16 + 0.24 * hash2(i, 34); for (let q = 0; q < 4; q++) ctx.fillRect(Math.round(x - q), Math.round(y + q * 4), 1, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (kind === 'petals') for (let i = 0; i < 26; i++) {
+    const s = 0.6 + hash2(i, 41) * 0.8, x = mod(hash2(i, 42) * 900 + t * 1.9 * s - cx * s, W + 40) - 20, y = mod(hash2(i, 43) * 600 + t * 0.55 * s + Math.sin(t * 0.03 * s + i) * 22 - cy * s, H + 40) - 20, k = Math.sin(t * 0.11 + i * 2);
+    ctx.globalAlpha = 0.85; ctx.fillStyle = PETALS[i % 4]; ctx.fillRect(Math.round(x), Math.round(y), k > 0 ? 4 : 2, k > 0 ? 2 : 3);
+  } else if (kind === 'fireflies') for (let i = 0; i < 30; i++) {
+    const s = 0.5 + hash2(i, 51) * 0.7, x = mod(hash2(i, 52) * 900 + Math.sin(t * 0.011 + i) * 40 - cx * s, W + 40) - 20, y = mod(hash2(i, 53) * 600 + Math.cos(t * 0.013 + i * 1.7) * 26 - cy * s, H + 40) - 20, k = Math.max(0, Math.sin(t * 0.045 + i * 1.3));
+    ctx.fillStyle = '#d8ff9a'; ctx.globalAlpha = k * 0.22; ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 6, 6); ctx.globalAlpha = k; ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Small cracks in the sky. The first opens at about 4% corruption and another every
+ * 2.5% after that; each one widens slowly, and all of them close as the city heals.
+ */
+export function drawRifts(ctx, c, cx, cy, t, alpha = 1) {
+  for (let i = 0; i < 26; i++) {
+    const open = clamp((c - 0.035 - i * 0.025) / 0.09, 0, 1); if (open <= 0) break;
+    const x = mod(hash2(i, 61) * 1500 - cx * 0.045, 900) - 130, y = 84 + hash2(i, 62) * 96 - clamp((cy - 1550) * 0.02, -10, 12), h = (16 + hash2(i, 63) * 26) * (0.45 + 0.55 * open), lean = (hash2(i, 64) - 0.5) * 0.9, wide = 1.2 + 6.5 * open * (0.7 + 0.3 * Math.sin(t * 0.03 + i));
+    if (x < -40 || x > W + 40) continue;
+    for (let q = -h; q < h; q += 2) {
+      const u = q / h, jag = (hash2(i, Math.floor(q / 4), 65) - 0.5) * 7, w = Math.max(1, wide * (1 - u * u)), X = Math.round(x + q * lean + jag), Y = Math.round(y + q);
+      ctx.globalAlpha = alpha * 0.9; ctx.fillStyle = '#ff7af4'; ctx.fillRect(Math.round(X - w - 1), Y, Math.round(w * 2 + 2), 2);
+      ctx.fillStyle = '#1a0630'; if (w > 1.4) ctx.fillRect(Math.round(X - w), Y, Math.round(w * 2), 2);
+    }
+    ctx.fillStyle = '#ff7af4'; for (let k = 0; k < 3 * open; k++) { const a = mod(t * 0.4 + k * 31 + i * 17, 60); ctx.globalAlpha = alpha * (1 - a / 60) * 0.8; ctx.fillRect(Math.round(x + (hash2(i, k, 66) - 0.5) * 24 + a * lean * 0.4), Math.round(y - a * 0.7 + hash2(i, k, 67) * h), 2, 2); }
+  }
+  ctx.globalAlpha = alpha;
+}

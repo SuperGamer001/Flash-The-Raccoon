@@ -1,0 +1,571 @@
+// Flash. Reads one Pad per frame and drives a momentum Body.
+
+import { Body } from '../physics/body.js';
+import { BTN } from '../core/input.js';
+import { approach, clamp, wrapAngle, lerpAngle } from '../core/math.js';
+import { Animator } from './animator.js';
+
+const DEG = Math.PI / 180;
+
+export class Player extends Body {
+  constructor(world) {
+    super(world.col, world.P);
+    this.w = world;
+    this.loops = world.gates;
+    this.anim = new Animator(world.animData);
+    this.volts = 0;
+    this.reset(world.level.start.x, world.level.start.y);
+  }
+
+  reset(x, y) {
+    Object.assign(this, {
+      x, y, px: x, py: y, vx: 0, vy: 0, gsp: 0, angle: 0, grounded: false, layer: 1, hr: this.P.bodyHeight,
+      mode: 'free', facing: 1, ball: false, charge: -1, jumping: false, doubleUsed: false, dashUsed: false,
+      dashTime: 0, target: null, homing: 0, pound: 0, lock: 0, coyote: 0, buffer: 0, slash: 0, spin: 0, trick: 0,
+      invuln: 0, board: false, shield: false, overdrive: 0, wallSlide: 0, wallGrace: 0, wallDir: 0, launched: 0, tumble: false,
+      updraft: 0, idle: 0, landT: 0, turnT: 0, skidding: false, chain: 0, rail: null, railS: 0, deadT: 0, winT: 0, visAngle: 0,
+      ground: null, balance: 0, pushing: 0, getUp: 0, crouching: false, lookUp: 0,
+    });
+    this.loopState.clear();
+    this.lastSafe = { x, y };
+  }
+
+  get attacking() {
+    return this.ball || this.dashTime > 0 || this.homing > 0 || this.pound > 0 || this.overdrive > 0 || this.spin > 0;
+  }
+
+  get box() {
+    const h = this.hr * 2 - 6, w = this.wr * 2 - 2;
+    if (this.grounded && Math.abs(Math.sin(this.angle)) > 0.7) return { x: this.x - h / 2, y: this.y - w / 2, w: h, h: w };
+    return { x: this.x - w / 2, y: this.y - h / 2, w, h };
+  }
+
+  /** Reach of the staff, or null. */
+  get slashBox() {
+    if (this.slash <= 0 || this.slash > 16) return null;
+    return { x: this.x + (this.facing > 0 ? -8 : -54), y: this.y - 34, w: 62, h: 60 };
+  }
+
+  get canAct() { return this.mode === 'free' || this.mode === 'grind'; } // 'held' is inside a cannon
+
+  // ---- frame ---------------------------------------------------------------
+
+  update(pad) {
+    this.px = this.x; this.py = this.y;
+    for (const k of ['lock', 'coyote', 'buffer', 'slash', 'invuln', 'overdrive', 'landT', 'turnT', 'wallGrace', 'updraft', 'getUp', 'spin', 'trick', 'launched']) if (this[k] > 0) this[k]--;
+    if (pad.pressed(BTN.JUMP)) this.buffer = this.P.jumpBufferFrames;
+    this.landed = false;
+
+    if (this.mode === 'dead') this.updateDead();
+    else if (this.mode === 'fly') this.updateFly(pad);
+    else if (this.mode === 'win') this.updateWin();
+    else if (this.mode === 'held') { this.vx = this.vy = this.gsp = 0; } // the cannon moves us
+    else if (this.mode === 'grind') this.updateGrind(pad);
+    else {
+      this.carry();
+      if (this.grounded) this.updateGround(pad); else this.updateAir(pad);
+      if (this.mode !== 'grind' && this.ensureFree()) this.w.event('unstuck', this.x, this.y);
+    }
+    this.gsp = clamp(this.gsp, -this.P.maxGroundSpeed, this.P.maxGroundSpeed);
+    this.animate(pad);
+  }
+
+  /** Ride moving platforms. */
+  carry() {
+    const o = this.grounded && this.ground?.owner;
+    if (!o) return;
+    if (!o.enabled) { this.detach(); return; }
+    this.x += o.dx; this.y += o.dy;
+  }
+
+  updateGround(pad) {
+    const P = this.P;
+    this.coyote = P.coyoteFrames;
+    this.doubleUsed = false; this.dashUsed = false; this.chain = 0; this.tumble = false;
+    const ix = this.lock > 0 ? 0 : pad.x;
+    const sin = Math.sin(this.angle);
+
+    if (this.charge >= 0) { this.updateCharge(pad); if (this.charge >= 0) { this.gsp = 0; this.stick(); return; } }
+    else if (pad.held(BTN.DOWN) && pad.pressed(BTN.JUMP) && Math.abs(this.gsp) < 1.5 && !this.board && !this.ball) {
+      this.charge = 0; this.buffer = 0; this.gsp = 0; this.setHeight(P.ballHeight);
+      this.w.effect('charge', this.x, this.y + this.hr, { dir: this.facing });
+      return;
+    }
+
+    // slope
+    if (this.ball) this.gsp += sin * (Math.sign(this.gsp) === Math.sign(sin) ? P.slopeRollDown : P.slopeRollUp);
+    else if (Math.abs(this.gsp) > 0.01 || Math.abs(sin) > 0.42) {
+      let pull = sin * P.slope;
+      // traction: from a standstill Flash can always walk up anything short of 45 degrees
+      if (!this.board && ix && ix * pull < 0 && this.gsp * ix >= 0 && Math.abs(this.gsp) < P.climbSpeed && Math.abs(sin) < 0.72) pull = Math.max(-P.accel * 0.5, Math.min(P.accel * 0.5, pull));
+      this.gsp += pull;
+    }
+
+    if (this.buffer > 0 && this.jump()) { this.moveAirAndRails(); return; }
+    if (pad.pressed(BTN.ACTION)) this.startSlash();
+
+    this.skidding = false;
+    if (this.board) this.driveBoard(pad, ix);
+    else if (this.ball) this.driveRoll(ix);
+    else this.driveRun(pad, ix);
+
+    if (!this.ball && !this.board && pad.held(BTN.DOWN) && Math.abs(this.gsp) >= P.minRollSpeed && this.lock === 0) {
+      this.w.sound('roll', this.x, this.y); this.ball = true; this.setHeight(P.ballHeight);
+    }
+    if (!this.ball && this.charge < 0 && this.hr !== P.bodyHeight && this.hasRoom(P.bodyHeight)) this.setHeight(P.bodyHeight);
+
+    const before = Math.abs(this.gsp);
+    this.moveGround();
+    if (!this.grounded) { this.onLeaveEdge(); return; }
+    if (this.pushing && before > 7 && this.board) this.bail();
+
+    // slip off walls and ceilings when too slow
+    const steep = Math.abs(this.angle) / DEG;
+    if (this.lock === 0 && steep > 46 && Math.abs(this.gsp) < P.slipSpeed) {
+      if (steep > 69) { this.leaveGround(); this.lock = P.slipLockFrames; }
+      else { this.gsp += Math.sign(Math.sin(this.angle)) * 0.75; this.lock = P.slipLockFrames; }
+    }
+  }
+
+  driveRun(pad, ix) {
+    const P = this.P;
+    const od = this.overdrive > 0 ? 1.5 : 1;
+    const held = pad.held(BTN.DOWN) && Math.abs(this.gsp) < P.minRollSpeed;
+    if (ix && !held) {
+      if (this.gsp * ix < 0) {
+        if (Math.abs(this.gsp) > 6) { this.skidding = true; if (this.w.frame - (this.skidT ?? -99) > 26) { this.skidT = this.w.frame; this.w.sound('skid', this.x, this.y); } }
+        this.gsp += ix * P.decel;
+        if (this.gsp * ix > 0) this.gsp = ix * P.decel;
+        if (this.skidding && this.w.frame % 3 === 0) this.w.effect('dust', this.x, this.y + this.hr);
+      } else {
+        if (this.facing !== ix) { this.facing = ix; if (Math.abs(this.gsp) < 2) this.turnT = 8; }
+        const top = P.topSpeed * od;
+        if (Math.abs(this.gsp) < top) this.gsp = clamp(this.gsp + ix * P.accel * od, -top, top);
+      }
+      if (!this.skidding) this.facing = ix;
+    } else this.gsp = approach(this.gsp, 0, P.friction);
+  }
+
+  driveRoll(ix) {
+    const P = this.P;
+    this.gsp = approach(this.gsp, 0, P.rollFriction);
+    if (ix && this.gsp * ix < 0) this.gsp = approach(this.gsp, 0, P.rollDecel);
+    if (Math.abs(this.gsp) > 0.3) this.facing = Math.sign(this.gsp);
+    if (Math.abs(this.gsp) < 0.8) {
+      if (this.hasRoom(P.bodyHeight)) { this.ball = false; this.setHeight(P.bodyHeight); }
+      else this.gsp = (this.pushing ? -this.facing : this.facing) * 3; // never get stuck in a low tunnel
+    }
+  }
+
+  driveBoard(pad, ix) {
+    const P = this.P;
+    let cruise = P.boardCruise + (pad.held(BTN.DOWN) ? 2 : 0);
+    if (ix && ix !== this.facing) cruise *= 0.45;
+    else if (ix === this.facing) cruise += 1.5;
+    if (Math.abs(this.gsp) < cruise) this.gsp += this.facing * P.boardThrust * (this.gsp * this.facing < 4 ? 2.5 : 1);
+    else this.gsp = approach(this.gsp, this.facing * cruise, ix === -this.facing ? 0.3 : 0.05);
+    if (Math.abs(this.gsp) > 1) this.facing = Math.sign(this.gsp);
+    if (this.w.frame % 2 === 0) this.w.effect('board', this.x - this.facing * 20, this.y + this.hr);
+  }
+
+  updateCharge(pad) {
+    const P = this.P;
+    this.charge = Math.max(0, this.charge - this.charge / 40);
+    if (pad.x && pad.pressed(pad.x > 0 ? BTN.RIGHT : BTN.LEFT)) this.facing = pad.x;
+    if (pad.pressed(BTN.JUMP) || pad.pressed(BTN.ACTION)) {
+      this.charge = Math.min(P.spinDashMaxCharge, this.charge + 2); this.buffer = 0;
+      this.w.effect('charge', this.x, this.y + this.hr, { dir: this.facing });
+    }
+    if (this.w.frame % 4 === 0) this.w.effect('dust', this.x - this.facing * 12, this.y + this.hr, { vx: -this.facing * 3 });
+    if (!pad.held(BTN.DOWN)) {
+      this.gsp = this.facing * (P.spinDashBase + this.charge * P.spinDashPerCharge);
+      this.charge = -1; this.ball = true;
+      this.w.camera.lag = 14;
+      this.w.effect('burst', this.x, this.y, { dir: this.facing, snd: 'release' });
+    }
+  }
+
+  jump() {
+    const P = this.P;
+    if (this.hr < P.bodyHeight && !this.hasRoom(P.ballHeight + 14)) return false;
+    const nx = Math.sin(this.angle), ny = -Math.cos(this.angle);
+    const power = this.board ? P.boardJump : P.jump;
+    const vx = Math.cos(this.angle) * this.gsp + nx * power, vy = Math.sin(this.angle) * this.gsp + ny * power;
+    const o = this.ground?.owner;
+    this.leaveGround();
+    this.vx = vx + (o ? o.dx * 0.6 : 0); this.vy = vy + (o ? Math.min(0, o.dy) : 0);
+    this.buffer = 0; this.coyote = 0; this.jumping = true; this.slash = 0; this.charge = -1;
+    if (!this.board) { this.ball = true; this.setHeight(P.ballHeight); }
+    this.w.effect('jump', this.x, this.y + this.hr);
+    return true;
+  }
+
+  startSlash() {
+    if (this.board) { if (!this.spin) { this.spin = 24; this.w.sound('slash', this.x, this.y); } return; }
+    if (this.slash > 0 || this.ball) return;
+    this.slash = 22;
+    this.w.effect('slash', this.x, this.y, { dir: this.facing, follow: true });
+  }
+
+  onLeaveEdge() {
+    this.jumping = false;
+    if (this.vy < -5 && !this.ball && !this.board) this.tumble = true;
+    if (this.board) this.trick = 0;
+  }
+
+  // ---- air -------------------------------------------------------------------
+
+  updateAir(pad) {
+    const P = this.P;
+    if (this.mode === 'hurt') {
+      this.vy = Math.min(this.vy + P.gravity * 0.85, P.maxFall);
+      this.moveAir();
+      if (this.grounded) { this.mode = 'free'; this.gsp = 0; this.invuln = 110; this.getUp = 0; this.landT = 8; }
+      return;
+    }
+    if (this.homing > 0) return this.updateHoming();
+    if (this.pound > 0) return this.updatePound();
+
+    if (this.buffer > 0) {
+      if (this.coyote > 0 && !this.jumping) { this.airJump(P.jump); this.jumping = true; }
+      else if (this.wallGrace > 0 && !this.board) this.wallJump();
+      else if (!this.doubleUsed) {
+        if (this.board) { this.doubleUsed = true; this.buffer = 0; this.trick = 32; this.vy = Math.min(this.vy, -4.5); this.w.score(50, this.x, this.y - 30, 'TRICK'); this.w.sound('trick', this.x, this.y); }
+        else { this.doubleUsed = true; this.airJump(P.doubleJump, 'double'); this.w.effect('ring', this.x, this.y + 14); }
+      }
+    }
+    if (pad.pressed(BTN.ACTION)) {
+      if (this.board) { if (!this.spin) { this.spin = 24; this.w.sound('slash', this.x, this.y); } }
+      else if (pad.held(BTN.DOWN)) { this.w.sound('pound', this.x, this.y); this.pound = 1; this.vx *= 0.25; this.vy = -3.5; this.jumping = false; this.setBall(true); return; }
+      else if (!this.dashUsed) this.startDash(pad);
+    }
+    if (this.jumping && !pad.held(BTN.JUMP) && this.vy < -P.jumpCut) { this.vy = -P.jumpCut; this.jumping = false; }
+    if (this.vy >= 0) this.jumping = false;
+
+    const ix = this.lock > 0 ? 0 : pad.x;
+    if (this.dashTime > 0) {
+      this.dashTime--;
+      this.vy = 0;
+      if (this.w.frame % 2 === 0) this.w.effect('ghost', this.x, this.y);
+      if (this.dashTime === 0) this.vx *= 0.82;
+    } else {
+      const top = (this.board ? P.boardCruise : P.topSpeed) * (this.overdrive > 0 ? 1.4 : 1);
+      if (ix) {
+        if (this.vx * ix < top) this.vx = ix > 0 ? Math.min(this.vx + P.airAccel, Math.max(top, this.vx)) : Math.max(this.vx - P.airAccel, Math.min(-top, this.vx));
+        if (!this.board) this.facing = ix;
+      }
+      if (this.vy < 0 && this.vy > -5.6 && !this.launched && !this.tumble) this.vx *= P.airDrag;
+      this.vy = Math.min(this.vy + P.gravity, P.maxFall);
+    }
+
+    // walls
+    this.wallSlide = 0;
+    if (!this.board && this.dashTime === 0) {
+      const dir = ix || this.wallDir;
+      if (dir && this.touchingWall(dir)) {
+        this.wallDir = dir;
+        if (ix === dir || this.wallGrace > 0) this.wallGrace = 7;
+        if (ix === dir && this.vy > 0) {
+          this.wallSlide = dir; this.facing = dir; this.setBall(false);
+          this.vy = Math.min(this.vy, P.wallSlideSpeed);
+          this.doubleUsed = false; this.dashUsed = false;
+          if (this.w.frame % 5 === 0) this.w.effect('dust', this.x + dir * this.wr, this.y + 10);
+        }
+      } else if (this.wallGrace === 0) this.wallDir = 0;
+    }
+    this.moveAirAndRails();
+  }
+
+  moveAirAndRails() {
+    const x0 = this.x, f0 = this.y + this.hr;
+    this.moveAir();
+    if (!this.grounded) this.catchRail(x0, f0);
+    if (this.landed) this.onLand();
+  }
+
+  setBall(on) {
+    this.ball = on;
+    this.setHeight(on ? this.P.ballHeight : this.P.bodyHeight);
+  }
+
+  airJump(power, snd = 'jump') {
+    this.vy = -power; this.buffer = 0; this.coyote = 0; this.jumping = true; this.tumble = false; this.launched = 0; this.dashTime = 0;
+    this.setBall(true);
+    this.w.effect('jump', this.x, this.y + this.hr, { snd });
+  }
+
+  touchingWall(dir) {
+    const o = { solidOnly: true, filter: (g) => Math.abs(g.ny) < 0.3 };
+    return !!(this.col.raycast(this.x, this.y - 8, dir, 0, this.wr + 3, this, o) && this.col.raycast(this.x, this.y + 8, dir, 0, this.wr + 3, this, o));
+  }
+
+  wallJump() {
+    const d = this.wallDir;
+    this.vx = -d * this.P.wallJumpX; this.vy = -this.P.wallJumpY; this.facing = -d;
+    this.buffer = 0; this.wallGrace = 0; this.wallSlide = 0; this.wallDir = 0; this.lock = 9; this.jumping = true; this.launched = 0;
+    this.kick = this.w.frame;
+    this.doubleUsed = false; this.dashUsed = false;
+    this.setBall(false);
+    this.w.effect('burst', this.x + d * this.wr, this.y, { dir: -d, snd: 'wallkick' });
+  }
+
+  startDash(pad) {
+    this.dashUsed = true; this.jumping = false; this.tumble = false; this.launched = 0;
+    if (pad.x) this.facing = pad.x;
+    this.setBall(false); this.setHeight(this.P.ballHeight);
+    this.target = this.w.findTarget(this);
+    if (this.target) { this.homing = 28; this.w.effect('ring', this.x, this.y, { snd: 'homing' }); return; }
+    this.dashTime = this.P.dashFrames;
+    this.vx = this.facing * Math.max(Math.abs(this.vx), this.P.dashSpeed); this.vy = 0;
+    this.w.effect('burst', this.x, this.y, { dir: this.facing, snd: 'dash' });
+  }
+
+  updateHoming() {
+    const t = this.target;
+    this.homing--;
+    if (!t || t.dead || this.homing === 0) { this.homing = 0; this.target = null; return; }
+    const dx = t.x - this.x, dy = t.y - this.y, d = Math.hypot(dx, dy) || 1, v = this.P.homingSpeed;
+    this.vx = (dx / d) * v; this.vy = (dy / d) * v;
+    if (dx) this.facing = Math.sign(dx);
+    this.w.effect('ghost', this.x, this.y);
+    this.moveAir();
+    if (this.grounded) { this.homing = 0; this.onLand(); }
+    else if (this.wall) this.homing = 0;
+  }
+
+  updatePound() {
+    this.pound++;
+    if (this.pound < 12) { this.vy += 0.25; this.vx *= 0.8; }
+    else { this.vy = this.P.poundSpeed; this.vx = 0; if (this.w.frame % 2 === 0) this.w.effect('ghost', this.x, this.y); }
+    this.moveAirAndRails();
+  }
+
+  /** Knock upward after hitting something from above, refreshing air moves. */
+  bounce(power = this.P.poundBounce) {
+    this.homing = 0; this.target = null; this.dashTime = 0; this.dashUsed = false; this.doubleUsed = false; this.pound = 0;
+    if (this.grounded) return;
+    this.vy = -power; this.vx = clamp(this.vx, -9, 9);
+    this.jumping = false;
+    this.setBall(true);
+  }
+
+  onLand() {
+    const pounded = this.pound > 12;
+    this.pound = 0; this.dashTime = 0; this.homing = 0; this.jumping = false; this.tumble = false; this.launched = 0; this.wallSlide = 0; this.wallDir = 0;
+    if (this.trick > 6 && this.board) { this.bail(); return; }
+    this.trick = 0;
+    this.ball = false;
+    if (this.hasRoom(this.P.bodyHeight)) this.setHeight(this.P.bodyHeight);
+    else { this.ball = true; this.setHeight(this.P.ballHeight); }
+    if (pounded) {
+      this.landT = 16; this.poundLand = this.w.frame;
+      this.w.effect('quake', this.x, this.y + this.hr); this.w.shake(7);
+      this.w.shockwave(this.x, this.y + this.hr, 70);
+    } else if (this.landSpeed > 5) { this.landT = Math.abs(this.gsp) < 2 ? 10 : 0; this.w.effect('land', this.x, this.y + this.hr); }
+  }
+
+  // ---- rails -------------------------------------------------------------------
+
+  catchRail(x0, feet0) {
+    if (this.vy < 0 || this.pound || this.railDrop > this.w.frame) return;
+    const feet = this.y + this.hr;
+    for (const r of this.w.rails) {
+      if (this.x < r.x0 - 12 || this.x > r.x1 + 12 || feet < r.y0 - 12 || feet0 > r.y1 + 12) continue;
+      for (const s of r.segs) {
+        const lo = Math.min(s.x1, s.x2), hi = Math.max(s.x1, s.x2);
+        if (this.x < lo - 0.5 || this.x > hi + 0.5 || hi - lo < 0.5) continue;
+        const yAt = (x) => s.y1 + ((clamp(x, lo, hi) - s.x1) / (s.x2 - s.x1)) * (s.y2 - s.y1);
+        if (feet0 > yAt(x0) + 10 || feet < yAt(this.x) - 1) continue;
+        let v = this.vx * s.tx + this.vy * s.ty;
+        const dir = Math.abs(v) > 0.6 ? Math.sign(v) : this.facing;
+        v = dir * Math.max(Math.abs(v), Math.abs(this.vx), this.P.grindMin); // landing never costs speed
+        this.mode = 'grind'; this.rail = r; this.railS = s.along + ((this.x - s.x1) / (s.x2 - s.x1)) * s.len;
+        this.gsp = v; this.ball = false; this.dashTime = 0; this.homing = 0; this.jumping = false; this.tumble = false; this.launched = 0; this.doubleUsed = false; this.dashUsed = false; this.chain = 0;
+        this.hr = this.P.bodyHeight; this.wallSlide = 0; this.trick = 0;
+        this.placeOnRail();
+        this.w.effect('spark', this.x, this.y + this.hr, { snd: 'raillock' });
+        return;
+      }
+    }
+  }
+
+  placeOnRail() {
+    const r = this.rail;
+    let lo = 0, hi = r.segs.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (r.segs[m].along <= this.railS) lo = m; else hi = m - 1; }
+    const s = r.segs[lo], u = (this.railS - s.along) / s.len;
+    this.angle = wrapAngle(s.a1 + (s.a2 - s.a1) * u);
+    this.x = s.x1 + s.tx * u * s.len + Math.sin(this.angle) * this.hr;
+    this.y = s.y1 + s.ty * u * s.len - Math.cos(this.angle) * this.hr;
+  }
+
+  updateGrind(pad) {
+    const P = this.P;
+    this.crouching = pad.held(BTN.DOWN);
+    const sin = Math.sin(this.angle);
+    this.gsp += sin * P.grindSlope * (this.crouching ? 1.6 : 1);
+    // powered rails: they pull you along, even uphill
+    if (Math.abs(this.gsp) < P.grindMin) this.gsp = approach(this.gsp, (pad.x || this.facing) * P.grindMin, 0.3 + Math.abs(sin) * P.grindSlope);
+    this.gsp = clamp(this.gsp, -P.grindMax, P.grindMax);
+    if (Math.abs(this.gsp) > 0.3) this.facing = Math.sign(this.gsp);
+    if (this.buffer > 0) {
+      const drop = this.crouching && pad.pressed(BTN.JUMP);
+      this.mode = 'free'; this.grounded = true;
+      if (drop) { this.leaveGround(); this.buffer = 0; this.railDrop = this.w.frame + 14; }
+      else { this.jump(); this.railDrop = this.w.frame + 8; }
+      this.rail = null;
+      return;
+    }
+    this.railS += this.gsp;
+    if (this.w.frame % 2 === 0) this.w.effect('spark', this.x - Math.sin(this.angle) * this.hr, this.y + Math.cos(this.angle) * this.hr, { dir: -this.facing });
+    if (this.railS < 0 || this.railS > this.rail.len) {
+      const over = this.railS < 0;
+      this.railS = over ? 0 : this.rail.len;
+      this.placeOnRail();
+      this.mode = 'free'; this.grounded = true; this.leaveGround(); this.rail = null; this.railDrop = this.w.frame + 10;
+      this.doubleUsed = false; this.dashUsed = false;
+      if (this.vy < -4) this.tumble = !this.board;
+      return;
+    }
+    this.placeOnRail();
+  }
+
+  // ---- outside forces -------------------------------------------------------------
+
+  /** Springs, launchers, boss knockback: replaces velocity. */
+  launch(vx, vy, { lock = 0, keepX = false } = {}) {
+    if (this.mode !== 'free' && this.mode !== 'grind') return;
+    this.mode = 'free'; this.rail = null; this.grounded = true; this.leaveGround();
+    this.vx = keepX ? this.vx : vx; this.vy = vy; this.lock = lock; this.launched = 40;
+    this.pound = 0; this.homing = 0; this.dashTime = 0; this.jumping = false; this.doubleUsed = false; this.dashUsed = false; this.tumble = false; this.charge = -1; this.buffer = 0; this.coyote = 0; this.trick = 0;
+    if (!this.board) this.setBall(false);
+    if (vx && !keepX) this.facing = Math.sign(vx);
+  }
+
+  boost(dir, power) {
+    if (this.mode !== 'free') return;
+    this.facing = dir;
+    if (this.grounded) this.gsp = dir * Math.max(Math.abs(this.gsp), power);
+    else this.vx = dir * Math.max(Math.abs(this.vx), power);
+    this.lock = Math.max(this.lock, 10); this.charge = -1;
+  }
+
+  mountBoard() {
+    if (this.board) return;
+    this.board = true; this.ball = false; this.charge = -1;
+    if (this.hasRoom(this.P.bodyHeight)) this.setHeight(this.P.bodyHeight);
+    this.w.effect('ring', this.x, this.y + this.hr, { snd: 'board' });
+  }
+
+  bail() {
+    if (!this.board) return;
+    this.board = false; this.trick = 0; this.spin = 0;
+    this.w.effect('boardlost', this.x, this.y + this.hr, { dir: this.facing });
+  }
+
+  hurt(fromX, opts = {}) {
+    if (this.mode === 'dead' || this.mode === 'win' || this.mode === 'fly' || this.mode === 'held' && !opts.kill || this.w.god) return false;
+    if (!opts.kill && (this.invuln > 0 || this.overdrive > 0 || this.mode === 'hurt')) return false;
+    if (opts.kill || (!this.shield && this.volts <= 0)) { this.die(); return true; }
+    if (this.shield) { this.shield = false; this.w.effect('shieldbreak', this.x, this.y); }
+    else { this.w.scatterVolts(this.x, this.y, this.volts); this.volts = 0; this.w.sound('scatter', this.x, this.y); }
+    const dir = this.x < fromX ? -1 : 1;
+    this.bail();
+    this.mode = 'free'; this.rail = null; this.grounded = true; this.leaveGround(); this.setBall(false);
+    this.mode = 'hurt'; this.vx = dir * this.P.hurtX; this.vy = -this.P.hurtY;
+    this.pound = this.homing = this.dashTime = this.slash = this.spin = 0; this.charge = -1; this.launched = 0; this.tumble = false; this.jumping = false; this.updraft = 0;
+    this.w.stats.hits++;
+    this.w.shake(6); this.w.effect('hit', this.x, this.y, { snd: 'hurt' });
+    return true;
+  }
+
+  die() {
+    if (this.mode === 'dead') return;
+    this.bail();
+    this.mode = 'dead'; this.deadT = 0; this.grounded = false; this.rail = null; this.angle = 0; this.ball = false; this.charge = -1;
+    this.vx = 0; this.vy = -8.5; this.shield = false; this.overdrive = 0;
+    this.w.stats.deaths++; this.w.effect('hit', this.x, this.y, { snd: 'die' }); this.w.event('death', this.x, this.y);
+  }
+
+  updateDead() {
+    this.deadT++;
+    if (this.deadT > 14) { this.vy = Math.min(this.vy + this.P.gravity, 14); this.y += this.vy; }
+    if (this.deadT > 85) this.w.respawn();
+  }
+
+  win() {
+    if (this.mode === 'win') return;
+    this.bail();
+    if (this.mode === 'grind') { this.grounded = true; this.leaveGround(); }
+    this.mode = 'win'; this.winT = 0; this.rail = null; this.charge = -1; this.pound = this.homing = this.dashTime = 0; this.setBall(false);
+  }
+
+  updateWin() {
+    this.winT++;
+    if (this.grounded) { this.gsp = approach(this.gsp, 0, 0.35); this.moveGround(); }
+    else { this.vx *= 0.96; this.vy = Math.min(this.vy + this.P.gravity, this.P.maxFall); this.moveAir(); }
+  }
+
+  updateFly(pad) {
+    const v = pad.held(BTN.ACTION) ? 30 : 12;
+    this.x += pad.x * v;
+    this.y += ((pad.held(BTN.DOWN) ? 1 : 0) - (pad.held(BTN.UP) ? 1 : 0)) * v;
+    this.grounded = false; this.vx = this.vy = this.gsp = 0;
+  }
+
+  // ---- presentation state -------------------------------------------------------------
+
+  animate(pad) {
+    const st = this.pickState(pad);
+    this.anim.set(st, this.w.frame);
+    this.anim.update(this.gsp);
+    const target = this.grounded || this.mode === 'grind' ? this.angle : 0;
+    const flat = this.mode !== 'grind' && Math.abs(target) < 0.12 ? 0 : target;
+    this.visAngle = wrapAngle(lerpAngle(this.visAngle, flat, this.grounded || this.mode === 'grind' ? 0.45 : 0.12));
+  }
+
+  pickState(pad) {
+    const sp = Math.abs(this.gsp), S = this.w.animData.speeds;
+    if (this.mode === 'dead') return 'dead';
+    if (this.mode === 'hurt') return 'hurt';
+    if (this.mode === 'win') return this.grounded && sp < 0.5 ? 'victory' : this.grounded ? 'skid' : 'fall';
+    if (this.mode === 'fly') return 'glide';
+    if (this.mode === 'held') return 'roll';
+    if (this.mode === 'grind') return this.board ? 'board_grind' : this.crouching ? 'grind_crouch' : 'grind';
+    if (this.board) {
+      if (this.spin > 0) return 'board_spin';
+      if (!this.grounded) return this.trick > 0 ? 'board_flip' : 'board_jump';
+      const along = Math.sin(this.angle) * this.facing;
+      if (pad.held(BTN.DOWN)) return 'board_crouch';
+      return along < -0.3 ? 'board_climb' : along > 0.3 ? 'board_descend' : 'board_ride';
+    }
+    if (!this.grounded) {
+      this.idle = 0;
+      if (this.homing > 0 || this.dashTime > 0) return 'air_dash';
+      if (this.pound > 0) return this.pound < 12 ? 'jump' : 'pound';
+      if (this.wallSlide) return 'wall_slide';
+      if (this.kick && this.w.frame - this.kick < 16) return 'wall_jump';
+      if (this.updraft > 0) return 'glide';
+      if (this.ball) return this.doubleUsed ? 'double_jump' : 'jump';
+      if (this.vy < 0) return this.tumble ? 'tumble' : 'launch';
+      return this.tumble && this.vy < 6 ? 'tumble' : 'fall';
+    }
+    if (this.charge >= 0) return 'spindash';
+    if (this.ball) return 'roll';
+    if (this.slash > 0) { this.idle = 0; return 'slash'; }
+    if (this.landT > 0 && sp < 2) return this.poundLand && this.w.frame - this.poundLand < 17 ? 'pound_land' : 'land';
+    if (this.skidding) return 'skid';
+    if (this.pushing && pad.x === this.pushing) return 'push';
+    if (sp < 0.12 || (sp < 1 && !pad.x)) {
+      if (pad.held(BTN.DOWN)) { this.idle = 0; return 'crouch'; }
+      if (pad.held(BTN.UP)) { this.idle = 0; return 'look_up'; }
+      if (this.balance && Math.abs(this.angle) < 0.2) return 'teeter';
+      if (this.turnT > 0) return 'turn';
+      const t = ++this.idle;
+      return t > 960 ? 'sleep' : t > 540 && t < 640 ? 'idle_check' : t > 240 && t < 440 ? 'idle_bored' : 'idle';
+    }
+    this.idle = 0;
+    if (this.turnT > 0 && sp < 2) return 'turn';
+    return sp >= S.sprint ? 'sprint' : sp >= S.run ? 'run' : sp >= S.jog ? 'jog' : 'walk';
+  }
+}

@@ -1,0 +1,381 @@
+{
+  "title": {
+    "label": "Above the Clouds",
+    "bpm": 104,
+    "level": 0.8,
+    "voices": {"lead":"flute","second":"bell","arp":"bell","comp":"keys","bass":"bass"},
+    "levels": {"arp":0.6,"pad":1.3},
+    "intro": ["I"],
+    "order": ["A","B","A"],
+    "parts": {
+      "I": {
+        "bars": 4,
+        "chords": "Fmaj7 | G | Am7 | G",
+        "pad": true,
+        "arp": "0.1.2.3.4.3.2.1."
+      },
+      "A": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Fmaj7 | G | Em7 | Am7 | Fmaj7 | G | Cadd9 | Cadd9",
+        "lead": "a4.6 c5.2 e5.8 | d5.6 b4.2 g5.8 | e5.6 g5.2 b5.8 | a5.4 g5.4 e5.8 | c5.6 a5.2 g5.8 | b5.6 a5.2 g5.4 d5.4 | e5.16 | r.8 g5.4 c6.4",
+        "bass": "R-----8-5-----8-",
+        "arp": "0.1.2.3.4.3.2.1.",
+        "drums": {"kick":"X.........x.....","snare":"........o.......","hat":"o.o.x.o.o.o.x.o."}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Dm7 | Em7 | Fmaj7 | G | Dm7 | Em7 | Fmaj7 G | Csus2",
+        "lead": "f5.6 e5.2 a5.8 | g5.6 d5.2 b5.8 | c6.6 b5.2 a5.4 e5.4 | d6.8 b5.8 | a5.6 f5.2 c6.8 | b5.6 g5.2 d6.8 | e6.4 c6.4 d6.4 b5.4 | c6.16",
+        "bass": "R---5---8---5---",
+        "arp": "0.2.1.3.2.4.3.5.",
+        "drums": {"kick":"X.......X.x.....","snare":"....x.......x...","hat":"x.o.x.o.x.o.x.oo"},
+        "fill": {"tom":"............x.xx"}
+      }
+    }
+  },
+  "haven": {
+    "label": "Skyline Run",
+    "bpm": 152,
+    "voices": {"lead":"lead","second":"chip","arp":"pluck","comp":"keys"},
+    "intro": ["I"],
+    "order": ["A","B","A2","C","B2"],
+    "parts": {
+      "I": {
+        "bars": 4,
+        "chords": "Fmaj7 | G | Em7 | Am7 G",
+        "comp": "X..x..x.X..x..x.",
+        "bass": "R..R..8.R..R.58.",
+        "drums": {"kick":"X...X...X...X...","hat":"..x...x...x...xx"},
+        "fill": {"snare":"........x.x.xxxx"}
+      },
+      "A": {
+        "bars": 8,
+        "chords": "Fmaj7 | G | Em7 | Am7 | Fmaj7 | G | C | C G",
+        "lead": "a4.3 c5.3 e5.2 d5.4 c5.2 a4.2 | b4.3 d5.3 g5.2 f5.2 e5.2 d5.4 | e5.3 g5.3 b5.2 a5.2 g5.2 e5.4 | c5.2 d5.2 e5.6 r.2 a4.2 b4.2 | c5.3 c5.3 a5.2 g5.4 f5.2 e5.2 | d5.3 d5.3 b5.2 a5.4 g5.2 f5.2 | e5.6 g5.2 c6.6 r.2 | b5.2 a5.2 g5.4 d5.2 e5.2 g5.4",
+        "bass": "R.r8.rR.R.r8.r5.",
+        "comp": "..x...x...x..x..",
+        "arp": "0.2.1.3.2.4.1.3.",
+        "levels": {"arp":0.7},
+        "drums": {"kick":"X..x..X.X..x..X.","snare":"....X.......X..o","hat":"x.xxx.xxx.xxx.xx"},
+        "fill": {"snare":"....X..x..X.XxXX"}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Am7 | G/B | Fmaj7 | G | Am7 | G/B | C | D7 G",
+        "lead": "e5.2 e5.2 r.2 d5.2 e5.4 a5.4 | g5.6 d5.6 r.4 | c5.2 c5.2 r.2 a4.2 c5.4 f5.4 | e5.2 d5.6 r.4 b4.4 | e5.2 e5.2 r.2 d5.2 e5.4 c6.4 | b5.6 g5.6 r.4 | a5.2 g5.2 e5.4 g5.2 a5.2 c6.4 | a5.6 f#5.2 b5.4 d6.4",
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "x..x..x..x..x.x.",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"..x...x...x...x.","open":"..x...x...x...x."},
+        "fill": {"snare":"....X...X.X.XXXX","tom":"........x.x....."}
+      },
+      "A2": {
+        "bars": 8,
+        "chords": "Fmaj7 | G | Em7 | Am7 | Fmaj7 | G | C | C G",
+        "lead": "a4.3 c5.3 e5.2 d5.4 c5.2 a4.2 | b4.3 d5.3 g5.2 f5.2 e5.2 d5.4 | e5.3 g5.3 b5.2 a5.2 g5.2 e5.4 | c5.2 d5.2 e5.6 r.2 a4.2 b4.2 | c5.3 c5.3 a5.2 g5.4 f5.2 e5.2 | d5.3 d5.3 b5.2 a5.4 g5.2 f5.2 | e5.6 g5.2 c6.6 r.2 | e6.2 d6.2 c6.4 g5.2 a5.2 b5.4",
+        "second": "r.8 a5.2 c6.2 e6.4 | r.8 b5.2 d6.2 g6.4 | r.8 g5.2 b5.2 e6.4 | r.8 e6.2 d6.2 c6.4 | r.8 a5.2 c6.2 f6.4 | r.8 b5.2 d6.2 g6.4 | r.8 c6.2 e6.2 g6.4 | g5.4 e5.4 d6.4 d6.4",
+        "bass": "R.r8.rR.R.r8.r5.",
+        "comp": "..x...x...x..x..",
+        "arp": "0.2.1.3.2.4.1.3.",
+        "levels": {"arp":0.6},
+        "drums": {"kick":"X..x..X.X..x..X.","snare":"....X.......X..o","hat":"x.xxx.xxx.xxx.xx"},
+        "fill": {"snare":"....X..x..X.XxXX"}
+      },
+      "C": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Fmaj7 | Em7 | Dm7 | Cmaj7 | Fmaj7 | Em7 | Dm7 | G7",
+        "voices": {"lead":"bell"},
+        "levels": {"lead":1.4},
+        "lead": "c6.8 b5.4 a5.4 | g5.8 e5.8 | a5.4 g5.4 f5.4 e5.4 | d5.4 e5.12 | c6.8 d6.4 e6.4 | b5.8 g5.8 | f5.4 a5.4 c6.4 e6.4 | d6.12 r.4",
+        "bass": "R-------5---8---",
+        "arp": "0.1.2.3.4.3.2.1.",
+        "drums": {"kick":"X.......X.......","hat":"x.o.x.o.x.o.x.o."},
+        "fill": {"snare":"x...x...x.x.xxXX","hat":"................"}
+      },
+      "B2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Am7 | G/B | Fmaj7 | G | Am7 | G/B | C F | G",
+        "lead": "e5.2 e5.2 r.2 d5.2 e5.4 a5.4 | g5.6 d5.6 r.4 | c5.2 c5.2 r.2 a4.2 c5.4 f5.4 | e5.2 d5.6 r.4 b4.4 | e5.2 e5.2 r.2 d5.2 e5.4 c6.4 | b5.6 g5.6 r.4 | e6.4 d6.2 c6.2 a5.4 c6.4 | b5.6 a5.2 g5.8",
+        "second": "c6.8 a5.8 | b5.8 g5.8 | a5.8 c6.8 | b5.8 d6.8 | c6.8 e6.8 | d6.8 b5.8 | g5.8 a5.8 | d6.8 b5.8",
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "x..x..x..x..x.x.",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"snare":"....X...X.X.XXXX","tom":"........x.x....."}
+      }
+    }
+  },
+  "night": {
+    "label": "Lantern Heights",
+    "bpm": 128,
+    "swing": 0.12,
+    "voices": {"lead":"saw","second":"bell","arp":"pluck","comp":"keys"},
+    "levels": {"comp":1.25,"pad":1.1},
+    "intro": ["I"],
+    "order": ["A","B","A2","B2"],
+    "parts": {
+      "I": {
+        "bars": 4,
+        "chords": "Fmaj7 | E7 | Am7 | Gm7 C7",
+        "pad": true,
+        "comp": "X.....x..x......",
+        "bass": "R.....R.8..5....",
+        "drums": {"kick":"X.....x.X.......","hat":"x.x.x.x.x.x.x.xx"},
+        "fill": {"snare":"............x.xx"}
+      },
+      "A": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Fmaj7 | E7 | Am7 | Gm7 C7 | Fmaj7 | E7 | Am7 | Am7",
+        "lead": "a5.4 g5.2 e5.6 c5.4 | b4.4 d5.4 e5.2 g#5.6 | a5.6 e5.2 c5.4 e5.4 | d5.4 f5.4 e5.4 bb4.4 | a4.2 c5.2 e5.4 g5.2 a5.6 | g#5.4 e5.4 b5.4 g#5.4 | c6.6 b5.2 a5.8 | r.4 e5.2 g5.2 a5.2 g5.2 e5.4",
+        "bass": "R..R..8.R..5..8.",
+        "comp": "X.....x..x....x.",
+        "arp": "0.1.2.1.3.1.2.1.",
+        "levels": {"arp":0.55},
+        "drums": {"kick":"X...X...X...X...","clap":"....X.......X...","hat":"..x...x...x...x.","ride":"x.xxx.xxx.xxx.xx"},
+        "fill": {"tom":"........x..x..xx"}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Dm7 | G7 | Cmaj7 | Am7 | Dm7 | E7 | Am7 | A7",
+        "lead": "f5.6 e5.2 d5.4 a5.4 | b5.6 a5.2 g5.4 d5.4 | e5.6 g5.2 b5.8 | c6.4 b5.4 g5.4 e5.4 | f5.4 a5.4 d6.4 c6.4 | b5.8 g#5.4 e5.4 | a5.12 r.4 | r.4 c#6.4 b5.4 a5.4",
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "..x..x..x..x..x.",
+        "drums": {"kick":"X...X...X...X...","clap":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"snare":"........x.x.xxXX"}
+      },
+      "A2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Fmaj7 | E7 | Am7 | Gm7 C7 | Fmaj7 | E7 | Am7 | Am7",
+        "lead": "a5.4 g5.2 e5.6 c5.4 | b4.4 d5.4 e5.2 g#5.6 | a5.6 e5.2 c5.4 e5.4 | d5.4 f5.4 e5.4 bb4.4 | a4.2 c5.2 e5.4 g5.2 a5.6 | g#5.4 e5.4 b5.4 g#5.4 | c6.6 b5.2 a5.8 | r.4 e5.2 g5.2 a5.2 g5.2 e5.4",
+        "second": "r.12 e6.2 c6.2 | r.12 d6.2 b5.2 | r.12 c6.2 e6.2 | r.12 g6.2 e6.2 | r.12 e6.2 g6.2 | r.12 e6.2 d6.2 | r.8 e6.4 a6.4 | g6.4 e6.4 c6.8",
+        "bass": "R..R..8.R..5..8.",
+        "comp": "X.....x..x....x.",
+        "arp": "0.1.2.1.3.1.2.1.",
+        "levels": {"arp":0.55},
+        "drums": {"kick":"X...X...X...X...","clap":"....X.......X...","hat":"..x...x...x...x.","ride":"x.xxx.xxx.xxx.xx"},
+        "fill": {"tom":"........x..x..xx"}
+      },
+      "B2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Dm7 | G7 | Cmaj7 | Am7 | Dm7 | E7 | Am7 | Gm7 C7",
+        "lead": "d6.6 c6.2 a5.4 f5.4 | b5.6 d6.2 b5.4 g5.4 | e6.6 d6.2 b5.8 | c6.4 e6.4 a5.8 | f5.4 a5.4 d6.4 f6.4 | e6.8 d6.4 b5.4 | c6.12 r.4 | bb5.4 a5.4 g5.4 e5.4",
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "..x..x..x..x..x.",
+        "drums": {"kick":"X...X...X...X...","clap":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"snare":"........x.x.xxXX"}
+      }
+    }
+  },
+  "dawn": {
+    "label": "Harbor Light",
+    "bpm": 142,
+    "voices": {"lead":"flute","second":"chip","arp":"bell","comp":"keys"},
+    "levels": {"arp":0.5,"lead":1.15},
+    "intro": ["I"],
+    "order": ["A","B","A2","B2"],
+    "parts": {
+      "I": {
+        "bars": 4,
+        "chords": "Gadd9 | D/F# | Cadd9 | D",
+        "pad": true,
+        "arp": "0.1.2.3.2.1.3.2.",
+        "bass": "R-------R---5---",
+        "drums": {"kick":"X.......X.......","hat":"..o...o...o...oo"},
+        "fill": {"tom":"........x.x.x.xx"}
+      },
+      "A": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Gadd9 | D/F# | Em7 | Cadd9 | G | D | C | D",
+        "lead": "g4.3 b4.3 d5.2 g5.4 d5.4 | f#5.3 e5.3 d5.2 a4.8 | g4.3 b4.3 e5.2 g5.4 f#5.2 e5.2 | d5.3 c5.3 b4.2 c5.4 e5.4 | d5.3 b4.3 d5.2 g5.4 b5.4 | a5.3 f#5.3 d5.2 f#5.4 a5.4 | g5.3 e5.3 c5.2 e5.4 g5.4 | f#5.6 a5.2 d6.4 r.4",
+        "bass": "R..R..R.R..5..8.",
+        "comp": "..x..x....x..x..",
+        "arp": "0.1.2.3.2.1.3.2.",
+        "drums": {"kick":"X..x..X.X..x..X.","snare":"....x.......x...","hat":"x.xox.xox.xox.xo"},
+        "fill": {"snare":"....x...x.x.x.xx"}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Em7 | C | G | D7 | Em7 | C | Am7 | Dsus4 D",
+        "lead": "b5.6 a5.2 g5.4 e5.4 | g5.6 e5.2 c5.4 e5.4 | d5.2 g5.2 b5.4 d6.8 | a5.4 c6.4 b5.2 a5.6 | b5.6 d6.2 e6.4 b5.4 | c6.6 b5.2 g5.8 | a5.4 c6.4 e6.4 d6.2 c6.2 | g5.8 f#5.4 a5.4",
+        "voices": {"lead":"lead"},
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "x..x..x..x..x.x.",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"tom":"........x..x..xx","snare":"....X.....X...XX"}
+      },
+      "A2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Gadd9 | D/F# | Em7 | Cadd9 | G | D | C | D",
+        "lead": "g4.3 b4.3 d5.2 g5.4 d5.4 | f#5.3 e5.3 d5.2 a4.8 | g4.3 b4.3 e5.2 g5.4 f#5.2 e5.2 | d5.3 c5.3 b4.2 c5.4 e5.4 | d5.3 b4.3 d5.2 g5.4 b5.4 | a5.3 f#5.3 d5.2 f#5.4 a5.4 | g5.3 e5.3 c5.2 e5.4 g5.4 | f#5.6 a5.2 d6.4 r.4",
+        "second": "r.10 b5.2 d6.4 | r.10 a5.2 d6.4 | r.10 b5.2 e6.4 | r.10 g5.2 c6.4 | r.10 d6.2 g6.4 | r.10 d6.2 f#6.4 | r.10 c6.2 e6.4 | a5.4 f#5.4 d6.8",
+        "bass": "R..R..R.R..5..8.",
+        "comp": "..x..x....x..x..",
+        "arp": "0.1.2.3.2.1.3.2.",
+        "drums": {"kick":"X..x..X.X..x..X.","snare":"....x.......x...","hat":"x.xox.xox.xox.xo"},
+        "fill": {"snare":"....x...x.x.x.xx"}
+      },
+      "B2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Em7 | C | G | D7 | Em7 | C | Am7 D | G",
+        "lead": "b5.6 a5.2 g5.4 e5.4 | g5.6 e5.2 c5.4 e5.4 | d5.2 g5.2 b5.4 d6.8 | a5.4 c6.4 b5.2 a5.6 | b5.6 d6.2 e6.4 b5.4 | c6.6 e6.2 g6.8 | e6.4 c6.4 d6.4 f#5.4 | g5.12 r.4",
+        "second": "g5.8 b5.8 | e5.8 g5.8 | b5.8 g5.8 | f#5.8 d5.8 | g5.8 b5.8 | e5.8 c6.8 | c6.8 a5.8 | b5.8 d6.8",
+        "voices": {"lead":"lead"},
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "x..x..x..x..x.x.",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"tom":"........x..x..xx","snare":"....X.....X...XX"}
+      }
+    }
+  },
+  "storm": {
+    "label": "Thunderhead",
+    "bpm": 168,
+    "voices": {"lead":"saw","second":"chip","arp":"chip","comp":"brass","bass":"growl"},
+    "levels": {"arp":0.75,"comp":0.75},
+    "intro": ["I"],
+    "order": ["A","A2","B","A2","C"],
+    "parts": {
+      "I": {
+        "bars": 4,
+        "chords": "Em | Em | C | D",
+        "pad": true,
+        "bass": "R.r.R.r.R.r.8.r.",
+        "arp": "0123210301232103",
+        "drums": {"kick":"X.........X.....","hat":"x.x.x.x.x.x.x.x."},
+        "fill": {"snare":"x.x.x.x.xxxxXXXX"}
+      },
+      "A": {
+        "bars": 8,
+        "chords": "Em | C | D | Bm | Em | C | Am | B7",
+        "lead": "e5.2 r.2 e5.2 g5.2 r.2 f#5.2 e5.4 | c5.2 r.2 c5.2 e5.2 r.2 g5.6 | a5.2 r.2 a5.2 f#5.2 r.2 d5.2 f#5.4 | b4.4 d5.4 f#5.4 d5.4 | b5.2 r.2 b5.2 a5.2 r.2 g5.2 f#5.4 | g5.4 e5.4 c6.4 b5.4 | a5.6 b5.2 c6.4 e6.4 | d#6.8 b5.4 r.4",
+        "bass": "R.rR.r8.R.rR.r5.",
+        "arp": "0.2.1.3.0.2.1.3.",
+        "drums": {"kick":"X.........X.....","snare":"....X..o.o..X..o","hat":"x.xxx.xxx.xxx.xx"},
+        "fill": {"snare":"....X..x..X.X.XX"}
+      },
+      "A2": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Em | C | D | Bm | Em | C | Am | B7",
+        "lead": "e5.2 r.2 e5.2 g5.2 r.2 f#5.2 e5.4 | c5.2 r.2 c5.2 e5.2 r.2 g5.6 | a5.2 r.2 a5.2 f#5.2 r.2 d5.2 f#5.4 | b4.4 d5.4 f#5.4 d5.4 | b5.2 r.2 b5.2 a5.2 r.2 g5.2 f#5.4 | g5.4 e5.4 c6.4 b5.4 | a5.6 b5.2 c6.4 e6.4 | d#6.8 b5.4 r.4",
+        "bass": "R.rR.r8.R.rR.r5.",
+        "comp": "X..x..x...x..x..",
+        "arp": "0123012301230123",
+        "levels": {"arp":0.55,"comp":0.6},
+        "drums": {"kick":"X..x......X..x..","snare":"....X..o.o..X..o","hat":"x.xxx.xxx.xxx.xx","open":"..............x."},
+        "fill": {"tom":"x.x.x.x.........","snare":"........X.XxXXXX"}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "G | D | Em | C | G | D | C | B7",
+        "lead": "b5.8 d6.8 | a5.6 g5.2 f#5.8 | g5.4 b5.4 e6.8 | d6.4 c6.4 g5.8 | b5.6 c6.2 d6.4 g6.4 | f#6.8 d6.8 | e6.6 d6.2 c6.4 e6.4 | d#6.4 f#6.4 b5.4 r.4",
+        "bass": "R.R.8.R.R.R.8.5.",
+        "comp": "X.......X.......",
+        "arp": "0.1.2.3.4.3.2.1.",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"snare":"X...X...X.X.XXXX"}
+      },
+      "C": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Am | Am | Em | Em | F | F | B7 | B7",
+        "voices": {"lead":"bell"},
+        "lead": "e6.4 c6.4 a5.8 | e6.4 d6.4 c6.8 | b5.4 g5.4 e5.8 | g5.4 a5.4 b5.8 | a5.4 c6.4 f6.8 | e6.4 c6.4 a5.8 | b5.4 d#6.4 f#6.8 | a6.8 f#6.8",
+        "bass": "R---------5---8-",
+        "arp": "0.1.2.1.3.1.2.1.",
+        "drums": {"kick":"X.........X.....","hat":"x...x...x...x..."},
+        "fill": {"snare":"x.x.x.x.xxxxXXXX"}
+      }
+    }
+  },
+  "boss": {
+    "label": "Null Warden",
+    "bpm": 174,
+    "voices": {"lead":"saw","second":"chip","arp":"chip","comp":"brass","bass":"growl"},
+    "levels": {"comp":0.85},
+    "intro": ["I"],
+    "order": ["A","B","A2","B"],
+    "parts": {
+      "I": {
+        "bars": 2,
+        "chords": "Dm | A7",
+        "comp": "X.....X.....X...",
+        "bass": "R-----R-----R---",
+        "drums": {"kick":"X.....X.....X...","crash":"X..............."},
+        "fill": {"snare":"x.x.x.x.xxxxXXXX"}
+      },
+      "A": {
+        "bars": 8,
+        "chords": "Dm | Dm | Bb | C | Dm | Dm | Gm | A7",
+        "lead": "d5.2 d5.2 f5.2 d5.2 g#5.2 g5.2 f5.2 d5.2 | d5.2 d5.2 f5.2 a5.2 g#5.4 g5.4 | bb5.4 a5.2 f5.2 d5.4 f5.4 | g5.4 e5.4 c5.4 e5.2 g5.2 | d5.2 d5.2 f5.2 d5.2 g#5.2 g5.2 f5.2 d5.2 | d5.2 f5.2 a5.2 d6.2 c6.4 a5.4 | bb5.2 a5.2 g5.4 d6.4 bb5.4 | a5.4 c#6.4 e6.4 r.2 a5.2",
+        "bass": "R.rrR.rrR.rrR.8.",
+        "comp": "X.....x...X.....",
+        "drums": {"kick":"X.x...x.X.x...x.","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x."},
+        "fill": {"tom":"x.x.x.x.........","snare":"........X.X.XXXX"}
+      },
+      "A2": {
+        "bars": 8,
+        "chords": "Dm | Dm | Bb | C | Dm | Dm | Gm | A7",
+        "lead": "d5.2 d5.2 f5.2 d5.2 g#5.2 g5.2 f5.2 d5.2 | d5.2 d5.2 f5.2 a5.2 g#5.4 g5.4 | bb5.4 a5.2 f5.2 d5.4 f5.4 | g5.4 e5.4 c5.4 e5.2 g5.2 | d5.2 d5.2 f5.2 d5.2 g#5.2 g5.2 f5.2 d5.2 | d5.2 f5.2 a5.2 d6.2 c6.4 a5.4 | bb5.2 a5.2 g5.4 d6.4 bb5.4 | a5.4 c#6.4 e6.4 r.2 a5.2",
+        "bass": "R.rrR.rrR.rrR.8.",
+        "comp": "X.....x...X.....",
+        "arp": "0121012101210121",
+        "levels": {"arp":0.7},
+        "drums": {"kick":"X.x...x.X.x...x.","snare":"....X..o....X..o","hat":"xxx.xxx.xxx.xxx.","open":"...x...x...x...x"},
+        "fill": {"tom":"x.x.x.x.........","snare":"........X.X.XXXX"}
+      },
+      "B": {
+        "bars": 8,
+        "pad": true,
+        "chords": "Bb | C | Dm | F | Bb | C | A7 | A7",
+        "lead": "d6.6 c6.2 bb5.8 | c6.6 bb5.2 g5.8 | a5.6 g5.2 f5.4 a5.4 | c6.8 a5.8 | d6.6 eb6.2 d6.4 bb5.4 | e6.6 d6.2 c6.4 g5.4 | c#6.4 e6.4 g6.4 e6.4 | a6.8 r.8",
+        "bass": "R.R.8.R.R.R.8.R.",
+        "arp": "0.1.2.1.0.1.2.1.",
+        "comp": "X.......X.......",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X...","hat":"x.x.x.x.x.x.x.x.","open":"..x...x...x...x."},
+        "fill": {"snare":"X...X...X.X.XXXX"}
+      }
+    }
+  },
+  "tempest": {
+    "label": "The Tempest",
+    "base": "boss",
+    "bpm": 182,
+    "transpose": 2,
+    "order": ["B","A","B","A2"]
+  },
+  "clear": {
+    "label": "City Saved",
+    "bpm": 132,
+    "once": true,
+    "level": 0.9,
+    "voices": {"lead":"lead","second":"bell","comp":"brass"},
+    "order": ["A"],
+    "parts": {
+      "A": {
+        "bars": 4,
+        "pad": true,
+        "crash": true,
+        "chords": "C F | G Am | F G | Cadd9",
+        "lead": "c5.2 e5.2 g5.2 c6.2 a5.4 c6.4 | b5.2 g5.2 b5.2 d6.2 c6.4 e6.4 | f6.4 e6.2 d6.2 b5.4 d6.4 | c6.16",
+        "second": "r.16 | r.16 | r.16 | g6.2 e6.2 c6.2 e6.2 g6.8",
+        "bass": "R.R.8.R.R.R.8.R.",
+        "comp": "X...x...X...x...",
+        "drums": {"kick":"X...X...X...X...","snare":"....X.......X.xx","hat":"x.x.x.x.x.x.x.x."},
+        "fill": {"kick":"X...............","snare":"X...............","hat":"................","crash":"X..............."}
+      }
+    }
+  }
+}

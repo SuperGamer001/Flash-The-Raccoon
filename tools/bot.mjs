@@ -1,0 +1,158 @@
+// Plays the game through the same input mask a human uses. It is a tester, not a
+// speedrunner: it reads the terrain ahead, reacts, and retries from checkpoints.
+
+import { BTN } from '../src/core/input.js';
+import { Rng } from '../src/core/math.js';
+
+const { LEFT, RIGHT, DOWN, JUMP, ACTION } = BTN;
+
+export class Bot {
+  constructor(seed = 1) { this.rng = new Rng(seed * 7919); this.hold = 0; this.back = 0; this.best = -1e9; this.bestT = 0; this.wait = 0; this.prev = 0; this.deaths = 0; this.mood = 0; this.ownDash = 0; }
+
+  think(w) {
+    const m = this.decide(w);
+    this.prev = m;
+    return m;
+  }
+  /** A press needs the button to have been up last frame. */
+  tap(b) { return this.prev & b ? 0 : b; }
+
+  decide(w) {
+    const p = w.player, col = w.col, f = w.frame;
+    if (p.mode === 'dead') { if (p.deadT === 1) { this.deaths++; this.mood = this.rng.next(); this.best = -1e9; this.bestT = f; this.back = 0; } return 0; }
+    if (p.mode === 'win' || p.mode === 'held') return 0; // a cannon aims and fires by itself
+    if (w.boss) return this.boss(w);
+
+    if (p.x > this.best + 24) { this.best = p.x; this.bestT = f; }
+    const stuck = f - this.bestT;
+    if (stuck > 200 && this.back === 0) { this.back = 20 + this.rng.int(0, 70); this.bestT = f - 60; this.mood = this.rng.next(); }
+    let m = RIGHT;
+    if (this.back > 0) { this.back--; m = LEFT; }
+    const dir = m === RIGHT ? 1 : -1;
+    const sp = p.grounded ? p.gsp : p.vx, look = Math.abs(sp);
+    if (this.hold > 0) { this.hold--; m |= JUMP; }
+
+    if (p.mode === 'grind') {
+      const left = p.gsp > 0 ? p.rail.len - p.railS : p.railS;
+      if (left < Math.abs(p.gsp) * 1.6) { this.hold = 26; return RIGHT | this.tap(JUMP); }
+      if (this.threat(w, dir, 60 + look * 9, 70)) { this.hold = 14; return RIGHT | this.tap(JUMP); }
+      return RIGHT | (Math.sin(p.angle) > 0 ? DOWN : 0);
+    }
+
+    if (p.grounded) {
+      const flat = Math.abs(p.angle) < 0.9;
+      // laser or lightning ahead: go only if we can be through before it fires again
+      for (const e of w.entities) {
+        const d = (e.x - p.x) * dir;
+        const bolt = e.type === 'lightning', half = bolt ? e.hw : 0;
+        if ((e.type !== 'laser' && !bolt) || d < -4 - half || d > 90 + half + look * 9 || Math.abs(e.y - p.y) > 220 || p.board) continue;
+        const left = bolt ? e.next : this.laserGap(e, f);
+        const v = Math.max(0, sp * dir), need = (Math.sqrt(v * v + 2 * 0.075 * (d + half + 34)) - v) / 0.075;
+        if (left > need + 6) continue;
+        if (d < 34 + half && look > 3) continue; // committed
+        return look > 1 ? (sp > 0 ? LEFT : RIGHT) : d < 44 + half ? (dir > 0 ? LEFT : RIGHT) : 0;
+      }
+      if (flat) {
+        const wall = col.raycast(p.x, p.y - 4, dir, 0, 46 + look * 8, p, { solidOnly: true });
+        const toe = col.raycast(p.x, p.y + p.hr - 6, dir, 0, 46 + look * 8, p, { solidOnly: true });
+        if (wall && Math.abs(wall.seg.nx) > 0.8 && !(toe && Math.abs(toe.seg.nx) < 0.8)) { // a curved ramp is not a wall
+          if (wall.seg.owner && !p.board) { if (wall.t < 60 + look * 2) return m | this.tap(ACTION); }
+          else if (!wall.seg.owner && !this.nearLoop(w) && p.angle * dir > -0.3) { this.hold = 24; return m | this.tap(JUMP); }
+        }
+        const ax = p.x + dir * (16 + look * 2.2), g = col.raycast(ax, p.y - 10, 0, 1, 330, p);
+        if (!g && !this.nearLoop(w) && !(wall && p.angle * dir < -0.3)) { // the foot of a wall run is not a ledge
+          // ledge: for moving platforms, sometimes wait for a better moment
+          const plat = w.entities.some((e) => (e.type === 'platform' || e.type === 'phase') && (e.x - p.x) * dir > 0 && Math.abs(e.x - p.x) < 260);
+          if (plat && this.wait < 90 && look < 10) { const good = w.entities.some((e) => (e.type === 'platform' || (e.type === 'phase' && e.solid && e.left > 50)) && e.x - p.x > 30 && e.x - p.x < 230 && e.y - p.y < 60 && e.y > p.y - 110); if (!good) { this.wait++; return look > 0.5 ? (sp > 0 ? LEFT : RIGHT) : 0; } }
+          this.wait = 0; this.hold = 24 + this.rng.int(0, 6); return m | this.tap(JUMP);
+        }
+        const threat = this.threat(w, dir, 44 + look * 8, 64);
+        if (threat) {
+          if (threat.type === 'urchin' && look < 9 && Math.abs(threat.x - p.x) < 80) return m | this.tap(ACTION);
+          this.hold = threat.type === 'goo' || threat.type === 'spikes' ? 26 : 10 + this.rng.int(0, 12); return m | this.tap(JUMP);
+        }
+      }
+      if (stuck > 90 && this.rng.chance(0.06)) { this.hold = 26; return m | this.tap(JUMP); }
+      // roll steep descents
+      if (Math.sin(p.angle) * dir > 0.35 && look > 6 && !p.board) m |= DOWN;
+      return m;
+    }
+
+    // airborne
+    if ((p.wallSlide || p.wallGrace > 0) && w.entities.some((e) => e.type === 'breakable' && Math.abs(e.x - p.x) < e.get('width') / 2 + 40 && p.y > e.y && p.y < e.y + e.get('height'))) return (m & ~JUMP) | this.tap(ACTION);
+    if (p.wallSlide || p.wallGrace > 0) { this.hold = 16; return (p.wallDir > 0 ? RIGHT : LEFT) | this.tap(JUMP); }
+    if (p.mode !== 'free' || p.homing || p.dashTime) return m;
+    if (p.vy > 0.5 && !p.updraft) {
+      const t = w.findTarget(p);
+      if (t && !p.board && !p.dashUsed && Math.hypot(t.x - p.x, t.y - p.y) < 170) return m | this.tap(ACTION);
+      const go = this.landing(w, dir), stay = go ? null : this.landing(w, 0), back = go || stay ? null : this.landing(w, -dir);
+      if (go) return m;
+      if (stay) return 0;
+      if (back) return dir > 0 ? LEFT : RIGHT;
+      if (!p.doubleUsed && !p.board && p.vy > 3) { this.hold = 24; return m | this.tap(JUMP); }
+      if (!p.dashUsed && !p.board && p.vy > 5) return m | this.tap(ACTION);
+    }
+    if (stuck > 60 && p.vy > 0 && !p.doubleUsed && !p.board) { this.hold = 22; return m | this.tap(JUMP); }
+    if (p.jumping) m |= JUMP;
+    return m;
+  }
+
+  /** Where would we come down holding this direction? Null for a pit or a hazard. */
+  landing(w, ix) {
+    const p = w.player, P = p.P;
+    let { x, y, vx, vy } = p;
+    for (let i = 0; i < 90; i++) {
+      if (ix && vx * ix < P.topSpeed) vx += ix * P.airAccel;
+      vy = Math.min(vy + P.gravity, P.maxFall);
+      const len = Math.hypot(vx, vy);
+      const wall = w.col.raycast(x, y, Math.sign(vx) || 1, 0, Math.abs(vx) + p.wr, p, { solidOnly: true });
+      if (wall && Math.abs(wall.seg.nx) > 0.8) vx = 0;
+      const h = w.col.raycast(x, y, 0, 1, p.hr + vy, p);
+      if (h && h.seg.ny < -0.5) {
+        for (const e of w.entities) if ((e.type === 'goo' || e.type === 'spikes') && x > e.box.x - 16 && x < e.box.x + e.box.w + 16 && Math.abs(h.y - e.y) < 40) return null;
+        return { x, y: h.y, t: i };
+      }
+      for (const r of w.rails) if (x > r.x0 && x < r.x1) for (const s of r.segs) if (x >= Math.min(s.x1, s.x2) && x <= Math.max(s.x1, s.x2)) { const ry = s.y1 + ((x - s.x1) / (s.x2 - s.x1 || 1)) * (s.y2 - s.y1); if (y + p.hr <= ry + 4 && y + p.hr + vy >= ry) return { x, y: ry, t: i }; }
+      for (const e of w.entities) if ((e.type === 'spring' && Math.abs(e.x - x) < 24 && Math.abs(e.y - y) < 40) || (e.type === 'cannon' && e.cool === 0 && Math.hypot(e.x - x, e.y - y) < 54)) return { x, y: e.y, t: i };
+      x += vx; y += vy;
+      if (y > w.killY(x)) return null;
+      if (!len) break;
+    }
+    return null;
+  }
+
+  /** Frames until a laser fires again; 0 while it is on. */
+  laserGap(e, f) { const on = e.get('on'), cyc = on + e.get('off'), k = (f + e.get('offset')) % cyc; return k < on ? 0 : cyc - k; }
+
+  nearLoop(w) { const p = w.player; return w.gates.some((g) => Math.hypot(p.x - g.x, p.y - g.y) < g.r + 50); }
+
+  threat(w, dir, range, tall) {
+    const p = w.player;
+    let best = null;
+    for (const e of w.entities) {
+      const danger = e.fight ? !e.isBoss && !(e.type === 'wraith' && e.vis < 0.3) : e.type === 'spikes' || e.type === 'goo' || e.type === 'shot';
+      if (!danger) continue;
+      const b = e.box, dx = dir > 0 ? b.x - p.x : p.x - (b.x + b.w);
+      if (dx < -10 || dx > range || b.y > p.y + p.hr + 24 || b.y + b.h < p.y - tall) continue;
+      if (!best || dx < best.dx) best = { dx, type: e.type, x: e.x, y: e.y };
+    }
+    return best;
+  }
+
+  boss(w) {
+    const p = w.player, b = w.boss, dx = b.x - p.x, d = Math.abs(dx), to = dx > 0 ? RIGHT : LEFT, away = dx > 0 ? LEFT : RIGHT;
+    let m = 0;
+    if (this.hold > 0) { this.hold--; m |= JUMP; }
+    const sweep = b.state === 'sweep' && b.t >= 40, wave = w.entities.find((e) => (e.type === 'wave' || e.type === 'shot') && Math.abs(e.x - p.x) < 80 && Math.abs(e.y - p.y) < 70);
+    const bolt = w.entities.find((e) => e.type === 'lightning' && (e.warn > 0 || e.live) && Math.abs(e.x - p.x) < e.hw + 34);
+    if (bolt && !sweep) return p.x > bolt.x ? RIGHT : LEFT;
+    if (p.grounded) {
+      if ((sweep && d < 190) || wave) { this.hold = 24; return this.tap(JUMP) | (sweep ? to : m); }
+      if (b.homing && b.flash === 0 && d < 200 && d > 50 && !sweep) { this.hold = 14; return to | this.tap(JUMP); }
+      if (b.state === 'slam' && !b.down && d < 110) return away;
+      return d > 170 ? to : d < 90 ? away : 0;
+    }
+    if (b.homing && b.flash === 0 && !p.dashUsed && w.findTarget(p) === b) return (p.facing === Math.sign(dx) ? 0 : to) | this.tap(ACTION);
+    return m | (b.flash > 0 ? away : to);
+  }
+}
