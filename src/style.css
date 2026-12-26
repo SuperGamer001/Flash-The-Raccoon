@@ -1,9 +1,9 @@
 :root { --bg: #0e0b1c; --panel: #171330; --panel2: #211b42; --line: #352d62; --ink: #efeaff; --dim: #a59dcb; --cyan: #22d3ee; --yellow: #ffe23a; --red: #ff6b6b; --green: #7ee8a2; font: 13px/1.45 "Segoe UI", system-ui, sans-serif; color-scheme: dark; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: #07050f; color: var(--ink); overflow: hidden; }
+html, body { margin: 0; height: 100%; background: #000; color: var(--ink); overflow: hidden; }
 [hidden] { display: none !important; }
 #stage { position: fixed; inset: 0; display: grid; place-items: center; }
-#screen { image-rendering: pixelated; display: block; }
+#screen { image-rendering: pixelated; display: block; touch-action: none; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px); max-width: 80vw; padding: 9px 16px; background: #0b0818f2; border: 1px solid var(--cyan); border-radius: 6px; opacity: 0; pointer-events: none; transition: 0.18s; z-index: 50; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 button, select, input, textarea { font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 4px 9px; min-width: 0; }

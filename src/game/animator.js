@@ -6,7 +6,7 @@ export const STATE_INFO = {
   idle: 'Standing still', idle_bored: 'Standing still for 4 seconds', idle_check: 'Standing still for 9 seconds',
   sleep: 'Standing still for 16 seconds', look_up: 'Holding up while standing', crouch: 'Holding down while standing',
   walk: 'Ground speed below "jog"', jog: 'Ground speed above "jog"', run: 'Ground speed above "run"', sprint: 'Ground speed above "sprint"',
-  skid: 'Holding against high ground speed', turn: 'Turning around at low speed', push: 'Walking into a wall', teeter: 'Standing on a ledge',
+  skid: 'Holding against high ground speed', turn: 'Turning around', push: 'Walking into a wall', teeter: 'Standing on a ledge',
   land: 'Just touched down', spindash: 'Charging a spin dash', roll: 'Rolling on the ground', slash: 'Staff attack on the ground',
   jump: 'Airborne in a ball', double_jump: 'Second jump', fall: 'Falling', launch: 'Rising from a spring', tumble: 'Thrown from a ramp at speed',
   glide: 'Riding an updraft', air_dash: 'Air dash or homing dash', pound: 'Ground pound, dropping', pound_land: 'Ground pound, impact',
@@ -35,13 +35,19 @@ export class Animator {
     this.t = 0; this.done = false;
   }
 
+  /** How many frames a state's animation lasts, played once. */
+  lengthOf(state) { const d = this.data.animations[this.data.states[state]?.anim] ?? this.data.animations.idle, n = d.frames.length; return Math.max(1, Array.isArray(d.ticks) ? d.ticks.reduce((a, b) => a + b, 0) : d.ticks * n); }
+  /** Show a state from the start, or from a moment inside it, even when it is already up. */
+  restart(state, at = 0) { this.set(state, this.log.at(-1)?.frame ?? 0); this.i = 0; this.t = 0; this.done = false; if (at > 0) this.advance(at); }
+
   get def() { return this.data.animations[this.anim] ?? this.data.animations.idle; }
 
   update(speed = 0) {
-    const d = this.def, s = this.data.states[this.state];
-    let adv = 1;
-    if (s?.rate) adv = Math.min(4, Math.max(0.35, Math.abs(speed) / s.rate));
-    this.t += adv;
+    const s = this.data.states[this.state];
+    this.advance(s?.rate ? Math.min(4, Math.max(0.35, Math.abs(speed) / s.rate)) : 1);
+  }
+  advance(by) {
+    const d = this.def; this.t += by;
     for (let guard = 0; guard < 8; guard++) {
       const hold = Array.isArray(d.ticks) ? d.ticks[this.i] ?? 4 : d.ticks;
       if (this.t < hold) break;

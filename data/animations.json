@@ -96,7 +96,7 @@
     "run": {"anim":"run","rate":10},
     "sprint": {"anim":"sprint","rate":15},
     "skid": {"anim":"skid"},
-    "turn": {"anim":"turn"},
+    "turn": {"anim":"turn","flip":true},
     "push": {"anim":"push"},
     "teeter": {"anim":"teeter"},
     "land": {"anim":"land"},

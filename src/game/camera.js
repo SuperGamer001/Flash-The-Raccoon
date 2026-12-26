@@ -1,6 +1,8 @@
 import { approach, clamp, lerp } from '../core/math.js';
 
-export const VIEW_W = 640, VIEW_H = 360;
+/** How much of the world is on screen, in world pixels. Menus and the HUD have their own grid, see render/text.js. */
+export const VIEW_W = 960, VIEW_H = 540;
+const FEET = 0.6; // Flash stands this far down the screen
 
 /** Momentum-aware camera. x, y is the top-left corner of the view. */
 export class Camera {
@@ -8,7 +10,7 @@ export class Camera {
 
   snap(p) {
     this.ahead = 0; this.look = 0; this.lag = 0; this.fy = p.y;
-    this.x = p.x - VIEW_W / 2; this.y = p.y - VIEW_H * 0.56;
+    this.x = p.x - VIEW_W / 2; this.y = p.y - VIEW_H * FEET;
     this.clamp(); this.px = this.x; this.py = this.y;
   }
 
@@ -17,19 +19,19 @@ export class Camera {
     if (this.shakeT > 0) this.shakeT--;
     if (p.mode === 'dead') return;
     const vx = p.x - p.px, vy = p.y - p.py;
-    this.ahead = lerp(this.ahead, clamp(vx * 11, -140, 140), 0.045);
+    this.ahead = lerp(this.ahead, clamp(vx * 15, -195, 195), 0.045);
     const still = p.grounded && Math.abs(p.gsp) < 0.2;
-    const wantLook = still && p.lookUp > 40 ? -85 : still && p.lookUp < -40 ? 95 : 0;
-    this.look = approach(this.look, wantLook, 3);
+    const wantLook = still && p.lookUp > 40 ? -125 : still && p.lookUp < -40 ? 135 : 0;
+    this.look = approach(this.look, wantLook, 4);
 
     const feetY = p.y + (p.hr - p.P.bodyHeight); // curling into a ball must not bob the view
     const attached = p.grounded || p.mode === 'grind' || p.mode === 'held';
     if (attached) this.fy = approach(this.fy, feetY, Math.max(5, Math.abs(vy) + 3));
-    else this.fy = clamp(this.fy, feetY - 46, feetY + 58);
+    else this.fy = clamp(this.fy, feetY - 64, feetY + 82);
 
-    let tx = p.x + this.ahead - VIEW_W / 2, ty = this.fy + this.look - VIEW_H * 0.56;
-    if (this.lock?.on) tx = p.x - VIEW_W / 2 + clamp((this.lock.on.x - p.x) * 0.45, -175, 175); // keep a boss in view
-    if (this.lock) { tx = clamp(tx, this.lock.x0, Math.max(this.lock.x0, this.lock.x1 - VIEW_W)); if (this.lock.y != null) ty = this.lock.y; }
+    let tx = p.x + this.ahead - VIEW_W / 2, ty = this.fy + this.look - VIEW_H * FEET;
+    if (this.lock?.on) tx = p.x - VIEW_W / 2 + clamp((this.lock.on.x - p.x) * 0.45, -260, 260); // keep a boss in view
+    if (this.lock) { const { x0, x1 } = this.lock; tx = x1 - x0 < VIEW_W ? (x0 + x1 - VIEW_W) / 2 : clamp(tx, x0, x1 - VIEW_W); if (this.lock.y != null) ty = this.lock.y; }
     let sx = 28, sy = 28;
     if (this.lag > 0) { this.lag--; sx = 8; }
     if (this.lock) { sx = 7; sy = 5; }

@@ -42,7 +42,7 @@ t = c.island(x + 60, y + 330); t.flat(520).put('skitter', -220, -20).flat(420).p
 backstop(x + 1558, y - 40, y + 330);
 t = c.next(1622, -60);
 t.flat(360).put('checkpoint', -220, 0).put('urchin', -40, -20).ease(520, 260).flat(180).loop(180, { boost: 15 }).flat(160).put('skitter', -80, -20).ease(420, -200).flat(300).put('gazer', -150, -130)
-  .flat(200).put('sign', -170, 0, { text: 'CLIMB INTO THE CANNON. JUMP FIRES IT EARLY' }).flat(160).put('cannon', -110, -34, { angle: 52, power: 20 }).end({ depth: 220 }).trail(420, 900);
+  .flat(200).put('sign', -170, 0, { text: 'CLIMB INTO THE CANNON. {JUMP} FIRES IT EARLY' }).flat(160).put('cannon', -110, -34, { angle: 52, power: 20 }).end({ depth: 220 }).trail(420, 900);
 
 // shot across the bay
 ({ x, y } = c);

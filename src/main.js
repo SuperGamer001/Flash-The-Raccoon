@@ -4,7 +4,11 @@ import { World } from './game/world.js';
 import { Renderer } from './render/renderer.js';
 import { DeviceInput, Pad, BTN, encodeInputs, decodeInputs, isTyping } from './core/input.js';
 import { zoneIndexAt, normalizeLevel } from './game/level.js';
+import { toolNumber } from './core/hints.js';
+import { VIEW_W, VIEW_H } from './game/camera.js';
+import { UI_W, UI_H } from './render/text.js';
 import { drawTitle, drawPause, drawResults, drawControls, drawLevels, drawOptions } from './render/screens.js';
+import { Splash } from './render/splash.js';
 import { Audio } from './audio/audio.js';
 import { DevPanel } from './tools/dev-panel.js';
 
@@ -18,6 +22,8 @@ class App {
     this.ready = false; this.screen = 'title'; this.menu = 0; this.t = 0;
     this.speed = 1; this.paused = false; this.stepOnce = false; this.overlay = false; this.acc = 0; this.last = 0;
     this.tool = null; this.manual = !!window.ftr?.driven;
+    this.devMode = !!window.ftr?.dev; this.version = window.ftr?.version ?? '0'; // dev mode: npm run dev
+    this.hits = []; this.press = null; this.nudge = 0; // what the mouse can press on the current menu
     this.settings = { glitch: true, music: 7, sound: 8, muted: false, best: {}, ...JSON.parse(localStorage.getItem('ftr') ?? '{}') };
   }
 
@@ -35,20 +41,24 @@ class App {
     this.panel = new DevPanel(this, $('dev'));
     this.fit(); addEventListener('resize', () => this.fit());
     addEventListener('keydown', (e) => this.onKey(e));
-    addEventListener('blur', () => { if (this.screen === 'play' && !this.manual && !this.overlay) this.screen = 'pause'; });
+    addEventListener('blur', () => { if (!this.manual && !this.overlay) this.pause(); });
+    addEventListener('gamepaddisconnected', () => { if (this.screen !== 'play' || this.input.device === 'keys' || this.manual) return; this.pause(); this.toast('The controller was disconnected'); });
+    const c = this.canvas; c.onpointermove = (e) => this.pointerMove(e); c.onpointerdown = (e) => this.pointerDown(e); c.onpointerup = (e) => this.pointerUp(e); c.onpointercancel = () => { this.press = null; };
     this.toTitle();
-    this.ready = true;
     const mode = window.ftr?.mode;
+    if (!this.manual && (mode ?? 'game') === 'game' && !sessionStorage.getItem('intro')) this.intro(); // once per start, not on every F5
+    this.ready = true;
     if (mode === 'editor') await this.openTool('editor'); else if (mode === 'anim' || mode === 'sound') await this.openTool(mode);
     requestAnimationFrame((t) => this.tick(t));
   }
 
   applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) localStorage.setItem('ftr', JSON.stringify(s)); }
 
-  /** Largest scale that fits; whole numbers when there is room, so pixels stay square. */
+  /** As large as fits, in real screen pixels; a whole scale when one is close, so pixels stay square. */
   fit() {
-    const w = innerWidth, h = innerHeight, s = Math.min(w / 640, h / 360), k = s >= 2 && s - Math.floor(s) < 0.2 ? Math.floor(s) : s;
-    this.canvas.style.width = Math.round(640 * k) + 'px'; this.canvas.style.height = Math.round(360 * k) + 'px';
+    const d = devicePixelRatio || 1, s = Math.min((innerWidth * d) / VIEW_W, (innerHeight * d) / VIEW_H), k = s >= 1 && s - Math.floor(s) < 0.12 ? Math.floor(s) : s, c = this.canvas;
+    c.width = Math.max(1, Math.round(VIEW_W * k)); c.height = Math.max(1, Math.round(VIEW_H * k)); c.style.width = c.width / d + 'px'; c.style.height = c.height / d + 'px';
+    if (this.ready) this.renderer.present();
   }
 
   // ---- sessions ---------------------------------------------------------------
@@ -68,12 +78,18 @@ class App {
     this.screen = 'play'; this.paused = false; this.acc = 0; this.input.clear();
   }
   /** Play a campaign level by its place in data/campaign.json. */
-  async playLevel(i) { const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file }); }
+  async playLevel(i) { if (!this.unlocked(i)) return; const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file }); }
+  /** A level opens once the one before it has been finished. In dev mode every level is open. */
+  beaten(i) { return i < 0 || !!this.settings.best[this.campaign[i].file]; }
+  unlocked(i) { return this.devMode || this.beaten(i - 1); }
   get campaignIndex() { return this.fromTool ? -1 : this.campaign.findIndex((c) => c.file === this.levelName); }
   toTitle(screen = 'title') {
     this.screen = screen; this.menu = 0; this.world = null; this.audio.song('title');
     this.renderer.setLevel({ zones: [{ x: 0, theme: 'haven', corruption: 0 }], terrain: [], loops: [], rails: [], entities: [], decor: [] });
   }
+  /** The studio logos, then the title. A key, a click or a gamepad button skips to the next one. */
+  intro() { this.splash = new Splash(); this.screen = 'splash'; this.skip = false; this.audio.song(null); }
+  endIntro() { this.splash = null; sessionStorage.setItem('intro', 'seen'); }
   get fromTool() { return ['editor', 'anim', 'sound'].includes(this.returnTo); }
   leave() { if (this.fromTool) this.openTool(this.returnTo); else this.toTitle(); }
 
@@ -100,12 +116,14 @@ class App {
     return r.ok;
   }
   toast(msg, ms = 4200) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(this.toastT); this.toastT = setTimeout(() => t.classList.remove('on'), ms); }
-  snapshot() { return this.canvas.toDataURL('image/png'); }
+  /** The picture at full HD, where both of its layers fit a whole number of times. */
+  snapshot() { const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; return this.renderer.present(c).toDataURL('image/png'); }
 
   // ---- tools ------------------------------------------------------------------
 
   async openTool(name) {
     if (this.tool) this.closeTool(false);
+    if (this.splash) this.endIntro();
     this.screen = 'tool'; this.panel.toggle(false); this.input.enabled = false; this.input.clear(); this.paused = false;
     $('stage').hidden = true; $('tool').hidden = false;
     this.audio.song(null); this.audio.quiet(); this.audio.duck(1);
@@ -121,13 +139,14 @@ class App {
   playtest(level, name, start) { this.closeTool(false); this.start(level, { start, name, from: 'editor' }); }
 
   onKey(e) {
-    const tool = { F2: 'anim', F3: 'editor', F4: 'sound' }[e.key];
-    if (tool && !e.altKey) { e.preventDefault(); if (this.toolName === tool && this.tool) this.closeTool(); else this.openTool(tool); return; }
+    const n = this.devMode ? toolNumber(e) : 0, tool = { 2: 'anim', 3: 'editor', 4: 'sound' }[n];
+    if (tool) { e.preventDefault(); if (this.toolName === tool && this.tool) this.closeTool(); else this.openTool(tool); return; }
     if (this.tool || isTyping(e)) return;
-    if (e.key === 'F1') { e.preventDefault(); this.overlay = !this.overlay; this.panel.toggle(this.overlay); return; }
-    if (e.key === 'F9') { e.preventDefault(); this.capture(); return; }
-    if (e.key.toLowerCase() === 'm' && !e.ctrlKey) { this.settings.muted = !this.settings.muted; this.applySettings(); this.toast(this.settings.muted ? 'Sound off (M)' : 'Sound on', 1200); return; }
-    if (e.key === 'Escape') { if (this.screen === 'play') { this.screen = 'pause'; this.menu = 0; } else if (this.screen === 'pause') { if (this.fromTool) this.leave(); else this.screen = 'play'; } else if (this.screen === 'options') this.back(); else if (this.screen === 'controls' || this.screen === 'levels') { this.screen = 'title'; this.menu = 0; } else if (this.screen === 'results') this.leave(); else return; this.audio.play('back'); return; }
+    if (n === 1) { e.preventDefault(); this.overlay = !this.overlay; this.panel.toggle(this.overlay); return; }
+    if (n === 9) { e.preventDefault(); this.capture(); return; }
+    if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey) { this.settings.muted = !this.settings.muted; this.applySettings(); this.toast(this.settings.muted ? 'Sound off (M)' : 'Sound on', 1200); return; }
+    if (this.screen === 'splash') { if (!e.repeat && !/^(F\d+|Alt|Control|Meta)$/.test(e.key)) this.skip = true; return; }
+    if (e.key === 'Escape') { if (!e.repeat) this.goBack(); return; }
     if (!this.overlay || this.screen !== 'play') return;
     const k = e.key.toLowerCase();
     if (k === '[') this.speed = Math.max(0.1, this.speed / 2); else if (k === ']') this.speed = Math.min(2, this.speed * 2);
@@ -137,15 +156,66 @@ class App {
     this.panel.refresh();
   }
 
+  pause() { if (this.screen !== 'play') return; this.screen = 'pause'; this.menu = 0; this.input.clear(); this.audio.play('back'); }
+  resume() { this.screen = 'play'; this.input.clear(); }
+  /** Escape, or the back button of a gamepad while a menu is open. */
+  goBack() {
+    if (this.screen === 'play') return this.pause();
+    if (this.screen === 'pause') { if (this.fromTool) this.leave(); else this.resume(); }
+    else if (this.screen === 'options') this.back();
+    else if (this.screen === 'controls' || this.screen === 'levels') { this.screen = 'title'; this.menu = 0; }
+    else if (this.screen === 'results') this.leave();
+    else return;
+    this.audio.play('back');
+  }
+  /** The pause button of a gamepad: pauses, resumes, and works like the yes button on the other menus. */
+  onStart() {
+    if (this.screen === 'play') this.pause();
+    else if (this.screen === 'pause') { this.resume(); this.audio.play('back'); }
+    else if (this.screen === 'splash') this.skip = true;
+    else if (this.screen === 'results' && this.resultT < 100) this.resultT = Math.max(this.resultT, 99);
+    else if (this.screen !== 'options') this.choose();
+  }
+  /** Do what a row of the current menu says. */
+  choose(i = this.menu) {
+    const it = this.items?.[i]; if (!it) return; this.menu = i;
+    if (it[3]) { this.nudge = 12; this.audio.play('clang', { gain: 0.5 }); return; } // locked
+    this.audio.play(/^(BACK|QUIT)/.test(it[0]) ? 'back' : 'select'); it[1]();
+  }
+  setVolume(k, v) { const s = this.settings; v = Math.max(0, Math.min(10, v)); if (s[k] === v && !s.muted) return; s[k] = v; s.muted = false; this.applySettings(); this.audio.play('move'); }
+
+  // ---- mouse and touch ----------------------------------------------------------
+
+  /** The screens call this while they draw: row i of the menu can be pressed here. slide(x) makes it a slider. */
+  hit(i, x, y, w, h, slide = null) { this.hits.push({ i, x, y, w, h, slide }); }
+  at(e) {
+    const b = this.canvas.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * UI_W, y = ((e.clientY - b.top) / b.height) * UI_H;
+    return { x, y, on: this.hits.findLast((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) };
+  }
+  pointerMove(e) {
+    const { x, on } = this.at(e); if (this.press?.slide) return this.press.slide(x);
+    this.canvas.style.cursor = this.screen === 'play' ? '' : on ? 'pointer' : '';
+    if (on && on.i !== this.menu) { this.menu = on.i; this.audio.play('move'); }
+  }
+  pointerDown(e) {
+    if (e.button) return;
+    if (this.screen === 'splash') { this.skip = true; return; }
+    if (this.screen === 'results' && this.resultT < 100) { if (this.resultT > 30) this.resultT = 99; return; }
+    const { x, on } = this.at(e); this.press = on ?? null; if (!on) return;
+    this.menu = on.i; this.canvas.setPointerCapture(e.pointerId); on.slide?.(x);
+  }
+  pointerUp(e) { const p = this.press, { on } = this.at(e); this.press = null; if (p && !p.slide && on?.i === p.i) this.choose(p.i); }
+
   // ---- loop -------------------------------------------------------------------
 
   tick(now) {
     requestAnimationFrame((t) => this.tick(t));
     if (this.manual || this.tool) { this.last = now; return; }
     const dt = Math.min(100, now - (this.last || now)); this.last = now;
+    const b = this.input.system(); if (b.start) this.onStart(); else if (b.back && this.screen !== 'play') { if (this.screen === 'splash') this.skip = true; else this.goBack(); }
     this.acc += dt * (this.screen === 'play' && this.overlay ? this.speed : 1);
     let n = 0;
-    while (this.acc >= STEP && n < 6) { this.acc -= STEP; n++; this.update(this.input.sample()); }
+    while (this.acc >= STEP && n < 6) { this.acc -= STEP; n++; this.update(this.input.sample(this.screen !== 'play')); }
     if (n === 6) this.acc = 0;
     this.audio.duck(this.screen === 'pause' || (this.screen === 'options' && this.world) ? 0.35 : 1); if (this.screen !== 'play' || (this.paused && this.overlay)) this.audio.quiet();
     this.draw(this.screen === 'play' && !(this.paused && this.overlay) ? this.acc / STEP : 1);
@@ -163,6 +233,12 @@ class App {
       return;
     }
     this.pad.feed(mask);
+    if (this.screen === 'splash') {
+      const s = this.splash, was = s.leaving, done = s.step(this.skip || this.pad.pressed(BTN.JUMP) || this.pad.pressed(BTN.ACTION)); this.skip = false;
+      if (s.leaving && !was) this.audio.song('title');
+      if (done) { this.endIntro(); this.toTitle(); }
+      return;
+    }
     const p = this.pad, ok = p.pressed(BTN.JUMP) || p.pressed(BTN.ACTION), x = (p.pressed(BTN.RIGHT) ? 1 : 0) - (p.pressed(BTN.LEFT) ? 1 : 0);
     let move = (p.pressed(BTN.DOWN) ? 1 : 0) - (p.pressed(BTN.UP) ? 1 : 0);
     if (this.screen === 'results') {
@@ -170,16 +246,15 @@ class App {
       if (q < 100) { if (ok && q > 30) this.resultT = 99; return; }
       move ||= x;
     }
-    if (this.screen === 'controls') { if (ok) { this.screen = 'title'; this.audio.play('back'); } return; }
     const items = this.items; if (!items) return;
     if (move) { this.menu = (this.menu + move + items.length) % items.length; this.audio.play('move'); }
-    const [, act, adjust] = items[this.menu];
-    if (adjust && x) { adjust(x); this.applySettings(); this.audio.play('move'); } else if (ok) { this.audio.play(/^(BACK|QUIT)/.test(items[this.menu][0]) ? 'back' : 'select'); act(); }
+    const adjust = items[this.menu][2];
+    if (adjust && x) { adjust(x); this.applySettings(); this.audio.play('move'); } else if (ok) this.choose();
   }
 
   showResults() {
-    const s = this.world.stats, b = this.settings.best, k = this.levelName; this.screen = 'results'; this.resultT = 0; this.menu = 0;
-    this.newBest = !this.fromTool && !this.devLog.length && !(b[k]?.score >= s.score); if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
+    const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null; this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
+    this.newBest = !this.fromTool && !this.devLog.some((d) => d.type !== 'respawn') && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
   }
   options() { this.optionsFrom = [this.screen, this.menu]; this.screen = 'options'; this.menu = 0; }
   back() { [this.screen, this.menu] = this.optionsFrom; }
@@ -188,20 +263,22 @@ class App {
   get items() {
     const go = (screen) => () => { this.screen = screen; this.menu = 0; }, s = this.settings, dial = (k) => (d) => { s[k] = Math.max(0, Math.min(10, s[k] + d)); s.muted = false; };
     switch (this.screen) {
-      case 'title': return [['PLAY', go('levels')], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')], ['QUIT', () => window.ftr?.quit()]];
-      case 'levels': return [...this.campaign.map((c, i) => [c.level.name, () => this.playLevel(i)]), ['BACK', go('title')]];
+      case 'splash': case 'title': return [['PLAY', () => { this.screen = 'levels'; this.menu = Math.max(0, this.campaign.findIndex((_, i) => !this.beaten(i))); }], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ['QUIT', () => window.ftr?.quit()]];
+      case 'levels': return [...this.campaign.map((c, i) => [c.level.name, () => this.playLevel(i), null, !this.unlocked(i)]), ['BACK', go('title')]];
+      case 'controls': return [['BACK', go('title')]];
       case 'options': { const flip = () => { s.glitch = !s.glitch; }; return [['MUSIC', () => {}, dial('music')], ['SOUND', () => {}, dial('sound')], ['GLITCH EFFECTS', () => { flip(); this.applySettings(); }, flip], ['BACK', () => this.back()]]; }
-      case 'pause': return [['RESUME', () => { this.screen = 'play'; this.input.clear(); }], ['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.screen = 'play'; }], ['RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
-      case 'results': { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length; return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['LEVEL SELECT', () => this.toTitle('levels')]]; }
+      case 'pause': return [['RESUME', () => this.resume()], ['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }], ['RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
+      case 'results': { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['LEVEL SELECT', () => this.toTitle('levels')]]; }
     }
     return null;
   }
 
-  draw(alpha) {
-    const r = this.renderer;
-    if (this.screen === 'levels') { r.t++; drawLevels(this, r); return; }
-    if (!this.world) { r.t++; drawTitle(this, r); if (this.screen === 'controls') drawControls(this, r); if (this.screen === 'options') drawOptions(this, r); return; }
-    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results' });
+  draw(alpha) { this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
+  paint(alpha, r) {
+    if (this.splash) { r.begin(); if (this.splash.leaving) drawTitle(this, r); this.splash.draw(r.ui); return; }
+    if (this.screen === 'levels') { r.begin(); drawLevels(this, r); return; }
+    if (!this.world) { r.begin(); drawTitle(this, r); if (this.screen === 'controls') drawControls(this, r); if (this.screen === 'options') drawOptions(this, r); return; }
+    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play' });
     if (this.screen === 'pause') drawPause(this, r);
     if (this.screen === 'options') drawOptions(this, r);
     if (this.screen === 'results') drawResults(this, r);

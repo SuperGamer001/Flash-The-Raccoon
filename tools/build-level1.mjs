@@ -20,7 +20,7 @@ const backstop = (x, top, deck) => c.block(x, top, 64, deck - top + 130, { style
 c.zone(0, 'haven', 0, 'HAVEN SKYWAY');
 
 t = c.island(0, 1400, { main: true });
-t.flat(300).put('sign', 0, 0, { text: 'ARROWS: RUN    SPACE: JUMP' })
+t.flat(300).put('sign', 0, 0, { text: '{MOVE}: RUN    {JUMP}: JUMP' })
   .flat(420).volt(6, { dx: -300 })
   .ease(400, -80).flat(380).put('sign', -300, 0, { text: 'JUMP AGAIN IN THE AIR' }).put('skitter', -80, -20).put('spring', -20, 0, { power: 16.5 })
   .flat(120).put('sign', -40, 0, { text: 'HOLD DOWN ON SLOPES TO ROLL' })
@@ -71,7 +71,7 @@ t = c.island(x + 90, y + 340); t.flat(660).put('skitter', -400, -20).put('skitte
 backstop(x + 748, y - 60, y + 340);
 
 t = c.next(810, -60);
-t.flat(420).put('checkpoint', -260, 0).put('sign', -130, 0, { text: 'DOWN + JUMP, THEN LET GO: SPIN DASH' })
+t.flat(420).put('checkpoint', -260, 0).put('sign', -130, 0, { text: 'DOWN + {JUMP}, THEN LET GO: SPIN DASH' })
   .loop(150, { boost: 16 }).loop(215, { boost: 19 })
   .flat(200).put('booster', -60, 0, { power: 18 }).flat(120).kicker(340, 28, 70)
   .end({ depth: 260 });
@@ -106,7 +106,7 @@ t = c.next(1960, -20);
 const stX = c.x + 1960, stY = c.y - 20;
 t.flat(360).put('checkpoint', -220, 0).put('laser', 120, 0, { length: 190, on: 50, off: 120 })
   .flat(420).put('skitter', -130, -20).put('laser', 60, 0, { length: 190, on: 50, off: 120, offset: 60 })
-  .flat(380).put('breakable', 0, 0, { width: 48, height: 190 }).put('sign', -190, 0, { text: 'X ON THE GROUND: STAFF    X IN THE AIR: DASH' })
+  .flat(380).put('breakable', 0, 0, { width: 48, height: 190 }).put('sign', -190, 0, { text: '{ATTACK} ON THE GROUND: STAFF    {ATTACK} IN THE AIR: DASH' })
   .flat(360).put('capsule', -230, 0, { item: 'overdrive' }).put('skitter', -60, -20)
   .flat(420).put('urchin', -200, -20).volt(6, { dx: -330 }).flat(200)
   .end({ depth: 200, flatBottom: true, decor: false });
@@ -125,7 +125,7 @@ for (let i = 0; i < 4; i++) c.decor('lamp', stX + 420 + i * 330, stY, {});
 // hoverboard highway
 c.y = y - 470; c.x = x - 10;
 t = c.next(0, 0);
-t.flat(560).put('checkpoint', -400, 0).put('board', -160, 0).put('sign', -260, 0, { text: 'HOVERBOARD: HOLD ON. X SPINS, JUMP TWICE FOR TRICKS' })
+t.flat(560).put('checkpoint', -400, 0).put('board', -160, 0).put('sign', -260, 0, { text: 'HOVERBOARD: HOLD ON. {ATTACK} SPINS, JUMP TWICE FOR TRICKS' })
   .ease(760, 330).flat(260).put('booster', -120, 0, { power: 17 }).volt(6, { dx: -230 }).put('breakable', 60, 0, { width: 48, height: 80 })
   .flat(200).ease(420, -120).flat(80).kicker(320, 20, 40).end({ depth: 170 }).trail(620, 1300, { lift: 34 });
 ({ x, y } = c);

@@ -88,7 +88,7 @@ class AnimLab {
     if (c && k === 's') return go(() => this.save()); if (isTyping(e)) return;
     if (c) { if (k === 'z') go(() => (e.shiftKey ? this.redo() : this.undo())); if (k === 'y') go(() => this.redo()); return; }
     const o = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k]; if (o) return go(() => { this.shift(o[0], o[1], e.shiftKey); this.commit(); });
-    const f = { ' ': () => this.toggle(), ',': () => this.show(this.S.frame - 1), '.': () => this.show(this.S.frame + 1), delete: () => this.editFrames((r) => { r.splice(this.S.frame, 1); }) }[k]; if (f) go(f);
+    const f = { ' ': () => this.toggle(), ',': () => this.show(this.S.frame - 1), '.': () => this.show(this.S.frame + 1), delete: () => this.editFrames((r) => { r.splice(this.S.frame, 1); }) }[k === 'backspace' ? 'delete' : k]; if (f) go(f);
   }
   toggle() { this.S.playing = !this.S.playing; if (this.S.playing && this.player.done) this.restart(); this.playB.textContent = this.S.playing ? 'Pause' : 'Play'; }
   /** Move the drawing: the whole animation, or just the current frame. */

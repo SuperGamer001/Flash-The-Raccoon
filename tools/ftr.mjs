@@ -30,7 +30,7 @@ const data = () => ({ physics: json('data/physics.json'), animations: json('data
 
 const commands = {
   help() {
-    console.log(`Flash the Racoon dev tools
+    console.log(`Flash the Raccoon dev tools
 
   validate                       check every level, the themes and the animation data
   map [level] [--from= --to= --scale=8 --out=]   draw a level (or part of it) to a PNG
@@ -48,7 +48,7 @@ const commands = {
   sound render <name|all>        write a song or sound to captures/<name>.wav
   sound set <name> gain=0.6      also layers.0.dur=0.2, and for songs: bpm=150 transpose=2 voices.lead=flute
   shot <x> <y> [--level= --frames=30 --out= --overlay]   screenshot from the real renderer
-  drive <script.json>            scripted run in the real app: { "steps": [ ... ] } with
+  drive <script.json>            scripted run in the real app: { "steps": [ ... ] } ("dev": false plays it as a player) with
                                  level, at, run+hold, key+mods, click, drag, eval, wait, shot, page`);
   },
 
@@ -205,7 +205,7 @@ function electron(script) {
   fs.writeFileSync(tmp, JSON.stringify(script));
   try {
     const bin = path.join(ROOT, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron');
-    const r = spawnSync(bin, [ROOT, `--drive=${tmp}`], { encoding: 'utf8', timeout: 170000 });
+    const r = spawnSync(bin, [ROOT, `--drive=${tmp}`, ...(script.dev === false ? [] : ['--dev'])], { encoding: 'utf8', timeout: 170000 });
     process.stdout.write((r.stdout || '').split('\n').filter((l) => l.startsWith('[ftr]')).join('\n') + '\n');
     if (r.status) { console.error((r.stderr || '').slice(-3000)); process.exitCode = 1; }
   } finally { fs.rmSync(tmp, { force: true }); }

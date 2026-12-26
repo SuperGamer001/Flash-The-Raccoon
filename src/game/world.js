@@ -71,7 +71,8 @@ export class World {
     if (!this.finished && p.mode !== 'dead') this.time++;
     if (this.finished) { this.finished++; this.level.relief = this.level.restore * clamp((this.finished - HEAL_AT) / HEAL_FOR, 0, 1); }
 
-    // moving solids go first so the player rides their new position
+    // Only what is near the screen moves, and the levels are timed around these distances. They reach well past every edge.
+    // Moving solids go first so the player rides their new position.
     const cx = this.camera.cx, cy = this.camera.cy;
     const active = [];
     for (const e of this.entities) {

@@ -1,6 +1,9 @@
 import { drawText, textWidth } from '../core/font.js';
 export { textWidth };
 
+/** Menus and the HUD are laid out on this grid, whatever part of the world is behind them. */
+export const UI_W = 640, UI_H = 360;
+
 const glyphs = new Map();
 /** Cached bitmap text. Same options as core/font drawText. */
 export function text(ctx, str, x, y, color = '#fff', { scale = 1, align = 0, shadow = null } = {}) {

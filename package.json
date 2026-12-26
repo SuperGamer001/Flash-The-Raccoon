@@ -1,13 +1,14 @@
 {
-  "name": "flash-the-racoon",
-  "productName": "Flash the Racoon",
-  "version": "0.1.0",
+  "name": "flash-the-raccoon",
+  "productName": "Flash the Raccoon",
+  "version": "0.0.2",
   "description": "A momentum platformer set across the falling sky-cities of a doomed future.",
   "main": "electron/main.cjs",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "electron .",
+    "dev": "electron . --dev",
     "editor": "electron . --mode=editor",
     "anim": "electron . --mode=anim",
     "sound": "electron . --mode=sound",

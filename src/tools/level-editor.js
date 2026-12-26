@@ -14,6 +14,7 @@ import { flatten } from '../physics/geometry.js';
 import { DECOR } from '../render/sprites.js';
 import { css, mix } from '../core/pixels.js';
 import { isTyping } from '../core/input.js';
+import { isMod, combo, TOKENS } from '../core/hints.js';
 
 const LISTS = ['entities', 'decor', 'loops', 'rails', 'terrain'];
 const TABS = { edit: 'Selection', level: 'Level', themes: 'Themes', checks: 'Checks' };
@@ -168,7 +169,7 @@ class LevelEditor {
   /** Mouse position in the level, or the middle of the view. */
   at() { const v = this.S.v; return this.mouse ?? { x: v.x + v.w / v.zoom / 2, y: v.y + v.h / v.zoom / 2 }; }
   toWorld(e) { const r = this.canvas.getBoundingClientRect(), v = this.S.v, sx = (e.clientX - r.left) * this.dpr, sy = (e.clientY - r.top) * this.dpr; return { sx, sy, x: v.x + sx / v.zoom, y: v.y + sy / v.zoom }; }
-  snap(n, e) { const g = e?.ctrlKey ? 0 : this.S.grid; return g ? Math.round(n / g) * g : Math.round(n); }
+  snap(n, e) { const g = e && isMod(e) ? 0 : this.S.grid; return g ? Math.round(n / g) * g : Math.round(n); }
 
   invalidate() {
     if (this.closed || !this.world) return;
@@ -281,7 +282,7 @@ class LevelEditor {
   /** Where a new object would land: on the grid, and on the ground if it belongs there. */
   spot(m, e) { return this.landed(...(() => { const { kind, o } = make(this.level, m.item, 0, 0, ''); return [kind, o]; })(), this.snap(this.mouse.x, e), this.snap(this.mouse.y, e), e); }
   landed(kind, o, x, y, e) {
-    const off = this.S.ground && !e?.ctrlKey ? groundOffset(kind, o) : null; if (off == null) return { x, y };
+    const off = this.S.ground && !(e && isMod(e)) ? groundOffset(kind, o) : null; if (off == null) return { x, y };
     const g = this.world.col.groundBelow(x, y - 70, 170); return g && !g.seg.loop && Math.abs(g.y - off - y) < 90 ? { x, y: Math.round(g.y - off) } : { x, y };
   }
   pick(p) {
@@ -420,7 +421,7 @@ class LevelEditor {
 
   refreshBar() {
     const { S } = this, H = S.hist; if (!H) return;
-    this.undoB.disabled = !H.past.length; this.redoB.disabled = !H.future.length; this.saveB.textContent = this.dirty || this.themesDirty ? 'Save •' : 'Save'; this.saveB.title = this.dirty ? 'Unsaved changes (Ctrl+S)' : 'Everything is saved (Ctrl+S)'; this.gridB.value = S.grid; for (const t of this.toggles) t.sync();
+    this.undoB.disabled = !H.past.length; this.redoB.disabled = !H.future.length; this.saveB.textContent = this.dirty || this.themesDirty ? 'Save •' : 'Save'; this.saveB.title = this.dirty ? combo('Unsaved changes (Ctrl+S)') : combo('Everything is saved (Ctrl+S)'); this.gridB.value = S.grid; for (const t of this.toggles) t.sync();
     this.tabs.replaceChildren(...Object.entries(TABS).map(([k, t]) => h('button', { className: S.tab === k ? 'on' : '', onclick: () => { S.tab = k; this.refreshBar(); this.panel(); } }, k === 'checks' ? `${t} (${this.problems?.length ?? 0})` : t)));
   }
   status() {
@@ -454,6 +455,7 @@ class LevelEditor {
       else if (one && !o.points) out.push(this.num('X', o.x, (v) => { o.x = v; }), this.num('Y', o.y, (v) => { o.y = v; }));
       if (k === 'loops') out.push(this.num('Radius', o.r, each((q, v) => { q.r = Math.max(60, v); }), { min: 60, max: 600, step: 10 }), this.themeField(all), h('p.dim', 'The bottom must touch flat ground. Rough guide: enter at a speed of 10 or more for a radius of 190.'));
       if (def) for (const [key, p] of Object.entries(def.props)) { const v = prop(o, key), set = each((q, n) => { if (n === p.value) delete q[key]; else q[key] = n; }); out.push(p.kind === 'number' ? this.num(p.label, v, set, p) : p.kind === 'select' ? this.choose(p.label, v, p.options.map((q) => [q, key === 'dir' ? (q > 0 ? 'right' : 'left') : String(q)]), set) : this.text(p.label, v, set)); }
+      if (def && o.type === 'sign') out.push(h('p.dim', `Write ${TOKENS.map((t) => `{${t}}`).join(' ')} for a button. The sign shows the name it has on the player's keyboard or gamepad.`));
       if (k === 'decor') out.push(this.choose('Layer', o.layer === 'front' ? 'front' : 'back', [['back', 'Behind Flash'], ['front', 'In front of Flash']], each((q, v) => { q.layer = v; })), this.check('Flipped', o.flip, each((q, v) => { q.flip = v; })), this.themeField(all));
       if (k === 'terrain') out.push(this.choose('Collision layer', o.layer ?? 'both', [['both', 'Always solid'], ['a', 'Layer A only'], ['b', 'Layer B only']], each((q, v) => { if (v === 'both') delete q.layer; else q.layer = v; })), this.check('One-way (jump through)', o.oneway || o.open, each((q, v) => { if (v) q.oneway = true; else delete q.oneway; if (!v) delete q.open; })), this.check('Scenery only', o.ghost, each((q, v) => { if (v) q.ghost = true; else delete q.ghost; })), this.themeField(all), o.layer ? h('p.dim', 'Flash starts on layer A. Layer switches change it.') : null);
       if (k === 'rails') out.push(this.themeField(all));

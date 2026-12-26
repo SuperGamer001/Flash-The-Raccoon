@@ -1,14 +1,26 @@
-const { app, BrowserWindow, ipcMain, protocol, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, session, Menu, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const arg = (n) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
-const drive = arg('drive');
+const drive = arg('drive'), mode = arg('mode') ?? 'game', dev = process.argv.includes('--dev') || mode !== 'game'; // dev mode: the tools, their keys and Electron's own
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png' };
 
 // Serve the project over a real origin so ES modules and fetch work without a web server.
 protocol.registerSchemesAsPrivileged([{ scheme: 'ftr', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+// Automated runs keep their own throwaway storage, so they never touch the player's options and best scores.
+if (drive) app.setPath('userData', path.join(app.getPath('temp'), 'flash-automated-runs'));
+else keepOldSave();
+
+/** The save folder is named after the game, and that name used to have a single c. Copy a save from back then, once. */
+function keepOldSave() {
+  const now = app.getPath('userData'), old = path.join(path.dirname(now), path.basename(now).replace('cc', 'c')), to = path.join(now, 'Local Storage'), from = path.join(old, 'Local Storage');
+  if (old === now || fs.existsSync(to) || !fs.existsSync(from)) return;
+  try { fs.cpSync(from, to + '.new', { recursive: true, filter: (f) => path.basename(f) !== 'LOCK' }); fs.renameSync(to + '.new', to); }
+  catch (e) { console.warn('Could not bring the old save along: ' + e.message); }
+}
 
 /** Resolve a project-relative path, refusing anything outside the given folders. */
 function inside(rel, folders) {
@@ -17,7 +29,8 @@ function inside(rel, folders) {
 }
 
 app.whenReady().then(async () => {
-  protocol.handle('ftr', async (req) => {
+  const store = drive ? session.fromPartition('drive') : session.defaultSession; // 'drive' lives in memory only
+  store.protocol.handle('ftr', async (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
     const full = rel === 'index.html' ? path.join(ROOT, 'index.html') : inside(rel, ['src', 'data', 'assets', 'captures']);
     if (!full) return new Response('forbidden', { status: 403 });
@@ -44,16 +57,17 @@ app.whenReady().then(async () => {
   ipcMain.on('ftr:quit', () => app.quit());
   ipcMain.on('ftr:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
 
-  Menu.setApplicationMenu(null);
+  Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null);
   const win = new BrowserWindow({
-    width: 1280, height: 720, useContentSize: true, minWidth: 640, minHeight: 360, backgroundColor: '#0b0818', title: 'Flash the Racoon', show: !drive,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', additionalArguments: [`--ftr-mode=${arg('mode') ?? 'game'}`, ...(drive ? ['--ftr-driven'] : [])] },
+    width: 1280, height: 720, useContentSize: true, minWidth: 640, minHeight: 360, backgroundColor: '#0b0818', title: 'Flash the Raccoon', show: !drive,
+    webPreferences: { session: store, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', additionalArguments: [`--ftr-mode=${mode}`, `--ftr-version=${app.getVersion()}`, ...(dev ? ['--ftr-dev'] : []), ...(drive ? ['--ftr-driven'] : [])] },
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     if (i.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    if (!dev) return;
     if (i.key === 'F12') { win.webContents.toggleDevTools(); e.preventDefault(); }
     if (i.key === 'F5') { win.webContents.reload(); e.preventDefault(); }
   });
@@ -64,6 +78,11 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+
+/** On a Mac the usual shortcuts (Command+Q, copy and paste in the tools, full screen) only exist if the menu bar has them. */
+function macMenu() {
+  return Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { label: 'View', submenu: [...(dev ? [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] : []), { role: 'togglefullscreen' }] }, { role: 'windowMenu' }]);
+}
 
 /** Scripted session for automated checks. See `node tools/ftr.mjs help`. */
 async function runDrive(win) {

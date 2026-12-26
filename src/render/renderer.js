@@ -1,4 +1,6 @@
-// Draws a World at 640x360. Reads simulation state, never writes it.
+// Draws a World. Reads simulation state, never writes it.
+// Two pictures are made: the world on a 960x540 grid (this.ctx) and the HUD and menus on a
+// 640x360 grid (this.ui). present() puts them together at whatever size the window has.
 
 import { VIEW_W as W, VIEW_H as H } from '../game/camera.js';
 import { zoneIndexAt, corruptionAt } from '../game/level.js';
@@ -6,13 +8,15 @@ import { CHUNK, preparePieces, paintChunk, paintLoop } from './terrain.js';
 import { buildBackground } from './background.js';
 import { buildSprites, paintDecor, glitch, DECOR } from './sprites.js';
 import { Effects } from './effects.js';
-import { text } from './text.js';
+import { text, UI_W, UI_H } from './text.js';
+import { fill } from '../core/hints.js';
 import { css, mix } from '../core/pixels.js';
 import { drawWeather, drawRifts } from './weather.js';
 import { HEAL_AT } from '../game/world.js';
 import { clamp, lerp, mod, hash2, TAU } from '../core/math.js';
 
 const WIDE = new Set(['tide', 'laser', 'goo', 'meteor', 'lightning']); // drawn far from where they stand
+const U = UI_W / W; // world pixels to HUD pixels
 const GHOSTS = ['#22d3ee', '#ffc52e'];
 export function toCanvas(buf) {
   const c = document.createElement('canvas'); c.width = buf.w; c.height = buf.h;
@@ -20,22 +24,40 @@ export function toCanvas(buf) {
   if (buf.pad) c.pad = buf.pad;
   return c;
 }
+const surface = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const each = (o, fn) => (Array.isArray(o) ? o.map(fn) : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, each(v, fn)])));
 
 export class Renderer {
   constructor(canvas, { themes, animations, sheets }) {
-    this.canvas = canvas; canvas.width = W; canvas.height = H;
-    this.ctx = canvas.getContext('2d', { alpha: false });
-    this.ctx.imageSmoothingEnabled = false;
+    this.canvas = canvas; this.view = surface(W, H); this.hud = surface(UI_W, UI_H);
+    this.ctx = this.view.getContext('2d', { alpha: false }); this.ui = this.hud.getContext('2d');
+    this.ctx.imageSmoothingEnabled = this.ui.imageSmoothingEnabled = false;
+    this.device = 'keys'; // whose button names the signs use
     this.themes = themes; this.animData = animations; this.sheets = sheets;
     this.S = {};
     for (const [k, v] of Object.entries(buildSprites())) this.S[k] = each(v, toCanvas);
     this.fx = new Effects();
     this.bgs = new Map(); this.decorCache = new Map(); this.chunks = new Map(); this.loopCache = new Map(); this.tinted = {};
-    this.glitchFx = true; this.t = 0; this.vw = W; this.vh = H; this.maxChunks = 260;
-    this.scratch = document.createElement('canvas'); this.scratch.width = W; this.scratch.height = H;
+    this.glitchFx = true; this.t = 0; this.vw = W; this.vh = H; this.maxChunks = 320;
+    this.scratch = surface(W, H);
     this.level = null; this.healed = new Map(); this.wet = 0; this.boltT = 400; this.thunder = 0;
   }
+
+  /** Put the world and the HUD on a canvas of any size. */
+  present(out = this.canvas) {
+    const q = out.getContext('2d', { alpha: false });
+    for (const src of [this.view, this.hud]) {
+      const k = out.width / src.width, n = Math.ceil(k - 0.01); let from = src;
+      if (n > 1 && Math.abs(k - n) > 0.01) { // between whole sizes: enlarge with square pixels first, then shrink softly, so no pixel ends up wider than its neighbour
+        const big = (this.big ??= new Map()), b = big.get(src) ?? surface(1, 1); big.set(src, b); if (b.width !== src.width * n) { b.width = src.width * n; b.height = src.height * n; }
+        const c = b.getContext('2d'); c.imageSmoothingEnabled = false; c.globalCompositeOperation = 'copy'; c.drawImage(src, 0, 0, b.width, b.height); from = b;
+      }
+      q.imageSmoothingEnabled = from !== src || k < 1; q.imageSmoothingQuality = 'medium'; q.drawImage(from, 0, 0, out.width, out.height);
+    }
+    return out;
+  }
+  /** Start a frame: an empty HUD over whatever the world draws. */
+  begin() { this.t++; this.ui.globalAlpha = 1; this.ui.clearRect(0, 0, UI_W, UI_H); }
 
   setLevel(level) { this.level = level; this.pieces = preparePieces(level); this.chunks.clear(); this.loopCache.clear(); this.fx.clear(); this.asked?.clear(); this.healed.clear(); this.gen = (this.gen ?? 0) + 1; this.told = false; }
 
@@ -103,9 +125,9 @@ export class Renderer {
   }
 
   /** alpha interpolates between the last two simulation steps. */
-  render(w, alpha = 1, { hud = true, overlay = false, cam = null } = {}) {
-    const ctx = this.ctx, c = w.camera;
-    this.t++;
+  render(w, alpha = 1, { hud = true, card = true, overlay = false, cam = null } = {}) {
+    const ctx = this.ctx, ui = this.ui, c = w.camera;
+    this.begin();
     let cx = cam ? cam.x : lerp(c.px, c.x, alpha), cy = cam ? cam.y : lerp(c.py, c.y, alpha);
     if (c.shakeT > 0 && !cam) { cx += (hash2(this.t, 1) - 0.5) * Math.min(12, c.shakeT); cy += (hash2(this.t, 2) - 0.5) * Math.min(12, c.shakeT); }
     cx = Math.round(cx); cy = Math.round(cy);
@@ -127,21 +149,21 @@ export class Renderer {
     for (const e of w.entities) if (e.type === 'tide') this.drawTide(ctx, e);
     drawWeather(this, ctx, this.theme(mid).weather, cx, cy);
     this.fx.draw(ctx, cx, cy);
-    for (const q of w.popups) text(ctx, q.text, q.x - cx, q.y - cy - q.t * 0.6, q.t > 45 && q.t % 4 < 2 ? '#ffe23a' : '#ffffff', { align: 0.5, shadow: '#1a1030' });
+    for (const q of w.popups) text(ui, q.text, (q.x - cx) * U, (q.y - cy) * U - q.t * 0.5, q.t > 45 && q.t % 4 < 2 ? '#ffe23a' : '#ffffff', { align: 0.5, shadow: '#1a1030' });
     this.post(ctx, corruptionAt(this.level, mid), w);
     if (overlay) this.drawOverlay(ctx, w);
-    if (hud) this.drawHud(ctx, w);
+    if (hud) this.drawHud(ui, w, card);
     this.lookAhead(cx, cy, Math.sign(c.x - c.px) || 1);
   }
 
   /** After a win: a ring rolls out from the gate and the ground behind it is clean again. */
   healGround(ctx, w, cx, cy) {
-    const r = (w.finished - HEAL_AT) * 9, g = w.goal, i0 = Math.floor(cx / CHUNK), i1 = Math.floor((cx + W) / CHUNK), j0 = Math.floor(cy / CHUNK), j1 = Math.floor((cy + H) / CHUNK), save = r > 0;
+    const r = (w.finished - HEAL_AT) * 12, g = w.goal, i0 = Math.floor(cx / CHUNK), i1 = Math.floor((cx + W) / CHUNK), j0 = Math.floor(cy / CHUNK), j1 = Math.floor((cy + H) / CHUNK), save = r > 0;
     if (save) { ctx.save(); ctx.beginPath(); ctx.arc(g.x - cx, g.y - cy, r, 0, 7); ctx.clip(); }
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * 10000 + j; if (!this.healed.has(k)) this.ask('h' + k, { cx: i, cy: j, heal: w.level.restore }); else if (save && this.healed.get(k)) ctx.drawImage(this.healed.get(k), i * CHUNK - cx, j * CHUNK - cy); }
     if (!save) return;
-    ctx.restore(); if (r > 900) return;
-    ctx.globalAlpha = clamp(1.3 - r / 700, 0, 0.9); for (const [q, c, l] of [[0, '#ffffff', 3], [-7, '#8dffb0', 4], [-18, '#7dffd0', 2]]) { if (r + q <= 0) continue; ctx.strokeStyle = c; ctx.lineWidth = l; ctx.beginPath(); ctx.arc(g.x - cx, g.y - cy, r + q, 0, 7); ctx.stroke(); } ctx.globalAlpha = 1;
+    ctx.restore(); if (r > 1300) return;
+    ctx.globalAlpha = clamp(1.3 - r / 1000, 0, 0.9); for (const [q, c, l] of [[0, '#ffffff', 3], [-7, '#8dffb0', 4], [-18, '#7dffd0', 2]]) { if (r + q <= 0) continue; ctx.strokeStyle = c; ctx.lineWidth = l; ctx.beginPath(); ctx.arc(g.x - cx, g.y - cy, r + q, 0, 7); ctx.stroke(); } ctx.globalAlpha = 1;
   }
 
   /**
@@ -209,7 +231,7 @@ export class Renderer {
   stormSky(th) {
     this.wet = clamp(this.wet + (th.weather === 'rain' ? 0.012 : -0.02), 0, 1); this.flash = Math.max(0, (this.flash ?? 0) - 0.045);
     if (th.weather !== 'rain') return;
-    if (--this.boltT <= 0) { this.boltT = 420 + hash2(this.t, 3) * 520; this.boltX = 60 + hash2(this.t, 4) * (W - 120); this.boltSeed = this.t; this.flash = 1; this.thunder = 30 + Math.floor(hash2(this.t, 5) * 40); }
+    if (--this.boltT <= 0) { this.boltT = 420 + hash2(this.t, 3) * 520; this.boltX = 90 + hash2(this.t, 4) * (W - 180); this.boltSeed = this.t; this.flash = 1; this.thunder = 30 + Math.floor(hash2(this.t, 5) * 40); }
   }
 
   drawBg(ctx, bg, cx, cy, alpha, corruption = 0) {
@@ -218,7 +240,7 @@ export class Renderer {
     if (bg.th.weather === 'rain' && this.flash > 0 && this.glitchFx) this.drawBolt(ctx, alpha);
     bg.layers.forEach((l, i) => {
       if (i === 3) this.drawTraffic(ctx, bg, cx, cy, alpha);
-      const y = Math.round(l.y - clamp((cy - 1550) * l.py * 0.42, -50, 60));
+      const y = Math.round(l.y - clamp((cy - 1450) * l.py * 0.63, -75, 90));
       const x0 = -mod(Math.round(cx * l.px + this.t * l.drift), l.w);
       for (let x = x0; x < W; x += l.w) ctx.drawImage(l.c, x, y);
       if (l.below >>> 24 && y + l.h < H) { ctx.fillStyle = css(l.below); ctx.fillRect(0, y + l.h, W, H); }
@@ -226,20 +248,20 @@ export class Renderer {
   }
 
   drawBolt(ctx, alpha) {
-    const k = this.flash, x = this.boltX; ctx.fillStyle = '#c8dcff'; for (const [r, a] of [[230, 0.05], [150, 0.07], [80, 0.09]]) { ctx.globalAlpha = alpha * a * k; ctx.beginPath(); ctx.ellipse(x, 150, r, r * 0.6, 0, 0, 7); ctx.fill(); }
-    if (k > 0.55) { ctx.globalAlpha = alpha * (k - 0.4); ctx.fillStyle = '#fff6c0'; let q = x; for (let y = 60; y < 250; y += 6) { const n = q + (hash2(y, this.boltSeed) - 0.5) * 18; ctx.fillRect(Math.round(Math.min(q, n)), y, Math.max(2, Math.abs(Math.round(n - q))), 2); ctx.fillRect(Math.round(n), y, 2, 6); q = n; } }
+    const k = this.flash, x = this.boltX; ctx.fillStyle = '#c8dcff'; for (const [r, a] of [[340, 0.05], [220, 0.07], [120, 0.09]]) { ctx.globalAlpha = alpha * a * k; ctx.beginPath(); ctx.ellipse(x, 225, r, r * 0.6, 0, 0, 7); ctx.fill(); }
+    if (k > 0.55) { ctx.globalAlpha = alpha * (k - 0.4); ctx.fillStyle = '#fff6c0'; let q = x; for (let y = 90; y < 375; y += 6) { const n = q + (hash2(y, this.boltSeed) - 0.5) * 18; ctx.fillRect(Math.round(Math.min(q, n)), y, Math.max(2, Math.abs(Math.round(n - q))), 2); ctx.fillRect(Math.round(n), y, 2, 6); q = n; } }
     ctx.globalAlpha = alpha;
   }
 
   /** Air traffic while the city lives; embers and falling wreckage once it does not. */
   drawTraffic(ctx, bg, cx, cy, alpha) {
     const th = bg.th, t = this.t, dead = th.capStyle === 'rust' || th.capStyle === 'crystal';
-    if (!dead) for (let i = 0; i < 16; i++) {
-      const lane = i % 4, dir = lane & 1 ? -1 : 1, x = mod(i * 167 + dir * t * (0.7 + lane * 0.22) - cx * 0.14, W + 80) - 40, y = 112 + lane * 26 + Math.sin(i * 9 + t * 0.01) * 3;
+    if (!dead) for (let i = 0; i < 24; i++) {
+      const lane = i % 4, dir = lane & 1 ? -1 : 1, x = mod(i * 167 + dir * t * (0.7 + lane * 0.22) - cx * 0.14, W + 80) - 40, y = 168 + lane * 38 + Math.sin(i * 9 + t * 0.01) * 3;
       ctx.fillStyle = css(th.mid[1]); ctx.fillRect(x | 0, y | 0, 7, 2); ctx.fillRect((x | 0) + 2, (y | 0) - 1, 3, 1); ctx.fillStyle = dir > 0 ? '#ffffff' : '#ff5a4a'; ctx.fillRect((x | 0) + 7, y | 0, 1, 1); ctx.fillStyle = dir > 0 ? '#ff5a4a' : '#ffffff'; ctx.fillRect((x | 0) - 1, y | 0, 1, 1);
     } else if (th.capStyle === 'rust') {
-      for (let i = 0; i < 5; i++) { const k = mod(t * 0.9 + i * 137, 420), x = mod(i * 211 + 640 - k * 0.8 - cx * 0.1, W + 60) - 20, y = k - 40; for (let q = 0; q < 14; q++) { ctx.globalAlpha = alpha * (1 - q / 14); ctx.fillStyle = q < 2 ? '#fff0c0' : '#ff7a3a'; ctx.fillRect((x + q * 1.6) | 0, (y - q * 2) | 0, 2, 2); } } ctx.globalAlpha = alpha;
-    } else for (let i = 0; i < 26; i++) { const s = 2 + (i % 4) * 3, x = mod(i * 97 - cx * 0.12 + Math.sin(t * 0.01 + i) * 12, W + 40) - 20, y = mod(i * 61 - t * (0.12 + (i % 3) * 0.1), H); ctx.globalAlpha = alpha * (0.35 + 0.3 * Math.sin(t * 0.07 + i * 2)); ctx.fillStyle = i % 3 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(x | 0, y | 0, s, i % 2 ? 1 : s); ctx.globalAlpha = alpha; }
+      for (let i = 0; i < 9; i++) { const k = mod(t * 0.9 + i * 137, H + 60), x = mod(i * 211 + W - k * 0.8 - cx * 0.1, W + 60) - 20, y = k - 40; for (let q = 0; q < 14; q++) { ctx.globalAlpha = alpha * (1 - q / 14); ctx.fillStyle = q < 2 ? '#fff0c0' : '#ff7a3a'; ctx.fillRect((x + q * 1.6) | 0, (y - q * 2) | 0, 2, 2); } } ctx.globalAlpha = alpha;
+    } else for (let i = 0; i < 52; i++) { const s = 2 + (i % 4) * 3, x = mod(i * 97 - cx * 0.12 + Math.sin(t * 0.01 + i) * 12, W + 40) - 20, y = mod(i * 61 - t * (0.12 + (i % 3) * 0.1), H); ctx.globalAlpha = alpha * (0.35 + 0.3 * Math.sin(t * 0.07 + i * 2)); ctx.fillStyle = i % 3 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(x | 0, y | 0, s, i % 2 ? 1 : s); ctx.globalAlpha = alpha; }
   }
 
   drawDecor(ctx, d) {
@@ -265,7 +287,7 @@ export class Renderer {
       case 'capsule': this.sprite(ctx, S.capsule[e.item][(t >> 4) % 2], x, y); break;
       case 'checkpoint': this.sprite(ctx, S.checkpoint[e.on ? 1 : 0], x, y - 3); if (e.on && t % 40 < 20) { ctx.globalAlpha = 0.5 - (t % 40) / 40; ctx.strokeStyle = '#8dffb0'; ctx.beginPath(); ctx.arc(x - cx, y - 28 - cy, 8 + (t % 40) * 0.8, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; } break;
       case 'goal': this.drawGoal(ctx, e, w); break;
-      case 'sign': this.sprite(ctx, S.sign[0], x, y); if (e.near > 0) this.bubble(ctx, String(e.get('text')), x - cx, y - 44 - cy, e.near); break;
+      case 'sign': this.sprite(ctx, S.sign[0], x, y); if (e.near > 0) this.bubble(this.ui, fill(e.get('text'), this.device), (x - cx) * U, (y - 44 - cy) * U, e.near); break;
       case 'spring': this.sprite(ctx, S.spring[e.fire > 8 ? 1 : 0], e.x + Math.sin(e.a) * 1, e.y - Math.cos(e.a) * 1 - (Math.abs(Math.cos(e.a)) > 0.9 ? 11 : 0), { rot: e.a }); break;
       case 'booster': this.sprite(ctx, S.booster[(t >> 2) % 4], e.x + Math.sin(e.angle) * 4, e.y - Math.cos(e.angle) * 4, { rot: e.angle, flip: +e.get('dir') < 0 }); break;
       case 'cannon': { const r = e.held ? Math.sin(t * 1.4) * 1.4 : 0, k = e.kick * 0.9; this.sprite(ctx, S.cannonBase[0], e.x, e.y + 26); this.sprite(ctx, S.cannon[0], e.x - Math.sin(e.a) * k + r, e.y + Math.cos(e.a) * k, { rot: e.a }); break; }
@@ -304,7 +326,7 @@ export class Renderer {
   drawTempest(ctx, e, x, y, w, flash) {
     const t = w.frame, cx = this.cx, cy = this.cy;
     if (e.state === 'sweep' && e.t < 52 && t % 8 < 5) { ctx.globalAlpha = 0.3; ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 26; ctx.beginPath(); for (let i = 0; i <= 20; i++) { const u = i / 20, px = e.x0 + 60 + (e.x1 - e.x0 - 120) * u - cx, py = e.floor - 46 - 150 * Math.abs(u * 2 - 1) ** 2.4 - cy; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); } ctx.stroke(); ctx.globalAlpha = 1; }
-    if (e.wind) { ctx.globalAlpha = 0.45; ctx.fillStyle = '#d8ecff'; for (let i = 0; i < 26; i++) { const s = 9 + hash2(i, 5) * 9, l = 18 + hash2(i, 6) * 46, q = mod(e.wind * t * s + hash2(i, 7) * 900, W + 120) - 60; ctx.fillRect(Math.round(q), Math.round(hash2(i, 8) * H), l, 1); } ctx.globalAlpha = 1; }
+    if (e.wind) { ctx.globalAlpha = 0.45; ctx.fillStyle = '#d8ecff'; for (let i = 0; i < 56; i++) { const s = 9 + hash2(i, 5) * 9, l = 18 + hash2(i, 6) * 46, q = mod(e.wind * t * s + hash2(i, 7) * (W + 120), W + 120) - 60; ctx.fillRect(Math.round(q), Math.round(hash2(i, 8) * H), l, 1); } ctx.globalAlpha = 1; }
     this.sprite(ctx, this.S.tempest[(t >> (e.phase2 ? 1 : 2)) % 4], x + (e.state === 'dying' ? (hash2(t, 9) - 0.5) * 10 : 0), y + 6, { flash, rot: e.state === 'sweep' && e.t > 52 ? -e.side * 0.22 : Math.sin(t * 0.04) * 0.04 });
     if (e.eye > 0.1) { const p = w.player, a = Math.atan2(p.y - e.y, p.x - e.x); this.sprite(ctx, this.S.tempestEye[0], x + Math.cos(a) * 7, y + Math.sin(a) * 7, { flash: e.phase2 && t % 20 < 4 }); }
     if (e.state === 'bolts' && t % 6 < 3) for (let i = 0; i < 4; i++) { const a = hash2(t >> 1, i) * TAU; ctx.fillStyle = i % 2 ? '#ffe98a' : '#ffffff'; ctx.fillRect(Math.round(x - cx + Math.cos(a) * 52), Math.round(y - cy + Math.sin(a) * 46), 6, 2); }
@@ -324,15 +346,15 @@ export class Renderer {
 
   /** An arrow at the edge of the screen while a boss is outside it. */
   bossMarker(ctx, b, t) {
-    const x = b.x - this.cx, side = x < -30 ? -1 : x > W + 30 ? 1 : 0; if (!side || b.state === 'sleep') return;
-    const y = Math.round(clamp(b.y - this.cy, 60, H - 60)), X = side < 0 ? 8 : W - 9, c = (t >> 3) % 2 ? '#ffe23a' : '#ff5a5a';
+    const x = (b.x - this.cx) * U, side = x < -20 ? -1 : x > UI_W + 20 ? 1 : 0; if (!side || b.state === 'sleep') return;
+    const y = Math.round(clamp((b.y - this.cy) * U, 60, UI_H - 60)), X = side < 0 ? 8 : UI_W - 9, c = (t >> 3) % 2 ? '#ffe23a' : '#ff5a5a';
     for (let k = 0; k < 9; k++) { ctx.fillStyle = '#1a1030'; ctx.fillRect(X - side * (k - 4) - 2, y - k - 1, 5, k * 2 + 3); }
     for (let k = 0; k < 8; k++) { ctx.fillStyle = c; ctx.fillRect(X - side * (k - 4), y - k, 1, k * 2 + 1); }
   }
 
   drawGust(ctx, e) {
     const w = e.get('width'), h = e.get('height'), d = +e.get('dir'), x0 = e.x - w / 2 - this.cx, y0 = e.y - h / 2 - this.cy, t = this.t; if (x0 > this.vw || x0 + w < 0 || y0 > this.vh || y0 + h < 0) return;
-    const a0 = Math.max(0, x0), a1 = Math.min(this.vw, x0 + w); ctx.fillStyle = '#1f7fd0'; for (let k = 0; k < 4; k++) { ctx.globalAlpha = 0.05; ctx.fillRect(a0, Math.round(y0 + k * h * 0.07), a1 - a0, Math.round(h * (1 - k * 0.14))); } // tint, so the streaks show on a pale sky
+    const a0 = Math.max(0, x0), a1 = Math.min(this.vw, x0 + w); const tint = ctx.createLinearGradient(x0, 0, x0 + w, 0), soft = Math.min(0.5, 110 / w); for (const [q, c] of [[0, '#1f7fd000'], [soft, '#1f7fd0'], [1 - soft, '#1f7fd0'], [1, '#1f7fd000']]) tint.addColorStop(q, c); ctx.fillStyle = tint; for (let k = 0; k < 4; k++) { ctx.globalAlpha = 0.05; ctx.fillRect(a0, Math.round(y0 + k * h * 0.07), a1 - a0, Math.round(h * (1 - k * 0.14))); } // tint, so the streaks show on a pale sky
     for (let i = 0; i < (w * h) / 2600; i++) {
       const s = hash2(i, 15), q = mod(d * t * (6 + s * 9) + s * 5000, w), l = 24 + hash2(i, 16) * 60, a = Math.min(1, q / 90, (w - q) / 90); if (x0 + q > this.vw || x0 + q + l < 0) continue;
       ctx.globalAlpha = clamp(a, 0, 1) * 0.65; ctx.fillStyle = i % 3 === 0 ? '#2f7fc4' : i % 3 === 1 ? '#ffffff' : '#9af4ff'; ctx.fillRect(Math.round(x0 + q), Math.round(y0 + hash2(i, 17) * h + Math.sin(q * 0.02 + i) * 6), Math.round(l), 1 + (i % 4 === 0 ? 1 : 0));
@@ -348,7 +370,7 @@ export class Renderer {
 
   bubble(ctx, s, x, y, k) {
     const words = s.split(' '), lines = ['']; for (const q of words) { const l = lines[lines.length - 1]; if ((l + ' ' + q).length > 26) lines.push(q); else lines[lines.length - 1] = l ? l + ' ' + q : q; }
-    const w = Math.max(...lines.map((l) => l.length)) * 6 + 13, h = lines.length * 11 + 9; x = clamp(Math.round(x - w / 2), 4, W - w - 4); y = Math.round(y - h + (1 - k) * 8);
+    const w = Math.max(...lines.map((l) => l.length)) * 6 + 13, h = lines.length * 11 + 9; x = clamp(Math.round(x - w / 2), 4, UI_W - w - 4); y = Math.max(4, Math.round(y - h + (1 - k) * 8));
     ctx.globalAlpha = k; ctx.fillStyle = '#9af4ff'; ctx.fillRect(x, y, w, h); ctx.fillStyle = '#0b1c30'; ctx.fillRect(x + 1, y + 1, w - 2, h - 2); lines.forEach((l, i) => text(ctx, l, x + 7, y + 6 + i * 11, '#ffffff')); ctx.globalAlpha = 1;
   }
 
@@ -400,7 +422,7 @@ export class Renderer {
     if (!e.active) return; if (e.get('look') === 'storm') return this.drawStormWall(ctx, e); const x = Math.round(e.wall - this.cx), t = this.t; if (x < -40) { ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t * 0.3); for (let y = 0; y < H; y += 12) { ctx.fillStyle = hash2(y, t >> 2) > 0.5 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(0, y, 2 + hash2(y, t >> 2, 3) * 8, 9); } ctx.globalAlpha = 1; return; }
     ctx.globalAlpha = e.over ? clamp(1 - e.fadeT / 90, 0, 1) : 1;
     for (let y = 0; y < H; y += 8) { const o = Math.round((hash2(y >> 3, t >> 2, 1) - 0.4) * 46 + Math.sin(y * 0.05 + t * 0.1) * 12); ctx.fillStyle = '#07030f'; ctx.fillRect(0, y, Math.max(0, x + o), 8); ctx.fillStyle = '#ff3df0'; ctx.fillRect(x + o, y, 6, 8); ctx.fillStyle = '#41f0ff'; ctx.fillRect(x + o + 6, y + 2, 3, 4); if (hash2(y, t >> 3, 2) > 0.75) { ctx.fillStyle = '#5a1470'; ctx.fillRect(Math.max(0, x + o - 90 + hash2(y, t >> 3) * 60), y, 26, 4); } }
-    if (x > 90) for (let i = 0; i < 3; i++) { const ex = x - 60 - i * 70, ey = 90 + i * 85 + Math.sin(t * 0.05 + i) * 14; if (ex > -20 && mod(t + i * 37, 130) > 9) { ctx.fillStyle = '#f2d8ff'; ctx.fillRect(ex - 14, ey - 4, 28, 9); ctx.fillRect(ex - 9, ey - 7, 18, 15); ctx.fillStyle = '#ff2a3a'; ctx.fillRect(ex - 1, ey - 5, 9, 11); ctx.fillStyle = '#07030f'; ctx.fillRect(ex + 2, ey - 4, 3, 9); } }
+    if (x > 90) for (let i = 0; i < 5; i++) { const ex = x - 60 - (i * 70) % 210, ey = 80 + i * 92 + Math.sin(t * 0.05 + i) * 14; if (ex > -20 && mod(t + i * 37, 130) > 9) { ctx.fillStyle = '#f2d8ff'; ctx.fillRect(ex - 14, ey - 4, 28, 9); ctx.fillRect(ex - 9, ey - 7, 18, 15); ctx.fillStyle = '#ff2a3a'; ctx.fillRect(ex - 1, ey - 5, 9, 11); ctx.fillStyle = '#07030f'; ctx.fillRect(ex + 2, ey - 4, 3, 9); } }
     ctx.globalAlpha = 1;
   }
 
@@ -448,7 +470,7 @@ export class Renderer {
     // short, sparse tears: more often as corruption climbs, never a full-screen flash
     const beat = Math.floor(t / 7), roll = hash2(beat, 77);
     if (roll < (c - 0.07) * 0.42) {
-      const n = 1 + Math.floor(c * 6 * hash2(beat, 78)), s = this.scratch.getContext('2d'); s.drawImage(this.canvas, 0, 0);
+      const n = 1 + Math.floor(c * 6 * hash2(beat, 78)), s = this.scratch.getContext('2d'); s.drawImage(this.view, 0, 0);
       for (let i = 0; i < n; i++) { const y = Math.floor(hash2(beat, i, 79) * H), h = 2 + Math.floor(hash2(beat, i, 80) * 12), o = Math.round((hash2(beat, i, 81) - 0.5) * 26 * c); ctx.drawImage(this.scratch, 0, y, W, h, o, y, W, h); ctx.globalAlpha = 0.3; ctx.fillStyle = i % 2 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(0, y, W, 1); ctx.globalAlpha = 1; }
     }
     if (c > 0.3) for (let i = 0; i < c * 7; i++) { const k = Math.floor((t + i * 31) / 46), x = hash2(k, i, 90) * W, y = hash2(k, i, 91) * H, s = 2 + hash2(k, i, 92) * 9; ctx.globalAlpha = 0.6 * (1 - mod(t + i * 31, 46) / 46); ctx.fillStyle = i % 2 ? '#ff3df0' : '#41f0ff'; ctx.fillRect(x | 0, y | 0, s * 1.8, s * 0.5); } ctx.globalAlpha = 1;
@@ -456,8 +478,8 @@ export class Renderer {
 
   // ---- HUD --------------------------------------------------------------------------
 
-  drawHud(ctx, w) {
-    const p = w.player, sh = '#141030', sec = Math.floor(w.time / 60), t = w.frame;
+  drawHud(ctx, w, card) {
+    const W = UI_W, H = UI_H, p = w.player, sh = '#141030', sec = Math.floor(w.time / 60), t = w.frame;
     ctx.drawImage(this.S.volt[(t >> 3) % 8], 10, 8); text(ctx, String(p.volts), 34, 11, p.volts === 0 && t % 40 < 20 ? '#ff5a5a' : '#ffffff', { scale: 2, shadow: sh });
     text(ctx, 'TIME', 12, 34, '#ffe23a', { shadow: sh }); text(ctx, `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}.${String(Math.floor(((w.time % 60) * 100) / 60)).padStart(2, '0')}`, 42, 34, '#ffffff', { shadow: sh });
     text(ctx, String(w.stats.score).padStart(7, '0'), W - 12, 11, '#ffffff', { align: 1, scale: 2, shadow: sh });
@@ -471,7 +493,7 @@ export class Renderer {
     if (w.boss) { const b = w.boss, bw = 260, x = (W - bw) / 2; text(ctx, b.title, W / 2, H - 34, b.type === 'tempest' ? '#ffe07a' : '#ff7ad8', { align: 0.5, shadow: sh }); ctx.fillStyle = sh; ctx.fillRect(x - 2, H - 24, bw + 4, 10); ctx.fillStyle = b.flash % 6 > 2 ? '#ffffff' : '#ff3b3b'; ctx.fillRect(x, H - 22, bw * Math.max(0, b.hp / b.maxHp), 6); }
     // zone card
     const age = w.zoneT ? w.frame - w.zoneT : w.frame, z = w.level.zones[w.zone];
-    if (age < 170 && z?.name) { const k = age < 16 ? age / 16 : age > 145 ? (170 - age) / 25 : 1, y = 92, off = (1 - k) * -W; ctx.globalAlpha = 0.82; ctx.fillStyle = '#0b0818'; ctx.fillRect(off, y, W, 46); ctx.globalAlpha = 1; ctx.fillStyle = css(this.themes[z.theme]?.glow ?? '#22d3ee'); ctx.fillRect(off, y, W, 2); ctx.fillRect(-off, y + 44, W, 2); text(ctx, z.name, W / 2 + off, y + 11, '#ffffff', { align: 0.5, scale: 3 }); if (!w.zoneT && w.level.subtitle) text(ctx, w.level.subtitle, W / 2 - off, y + 52, '#ffe23a', { align: 0.5, shadow: sh }); }
+    if (card && age < 170 && z?.name) { const k = age < 16 ? age / 16 : age > 145 ? (170 - age) / 25 : 1, y = 92, off = (1 - k) * -W; ctx.globalAlpha = 0.82; ctx.fillStyle = '#0b0818'; ctx.fillRect(off, y, W, 46); ctx.globalAlpha = 1; ctx.fillStyle = css(this.themes[z.theme]?.glow ?? '#22d3ee'); ctx.fillRect(off, y, W, 2); ctx.fillRect(-off, y + 44, W, 2); text(ctx, z.name, W / 2 + off, y + 11, '#ffffff', { align: 0.5, scale: 3 }); if (!w.zoneT && w.level.subtitle) text(ctx, w.level.subtitle, W / 2 - off, y + 52, '#ffe23a', { align: 0.5, shadow: sh }); }
   }
 
   // ---- dev overlay ---------------------------------------------------------------------

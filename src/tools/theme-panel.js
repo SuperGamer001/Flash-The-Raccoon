@@ -47,9 +47,9 @@ export class ThemePanel {
   preview(repaint = false) {
     if (this.ed.closed) return;
     const S = this.ed.S; S.preview ??= new Renderer(this.canvas, { themes: this.app.themes, animations: this.app.animations, sheets: this.app.sheets });
-    const r = S.preview; if (r.canvas !== this.canvas) { r.canvas = this.canvas; this.canvas.width = 640; this.canvas.height = 360; r.ctx = this.canvas.getContext('2d', { alpha: false }); r.ctx.imageSmoothingEnabled = false; }
+    const r = S.preview; r.canvas = this.canvas; this.canvas.width = r.view.width; this.canvas.height = r.view.height;
     if (repaint) r.themesChanged();
-    const L = sample(this.name); r.setLevel(L); r.render(new World(L, { physics: this.app.physics, animations: this.app.animations }), 1, { hud: false, cam: { x: 40, y: 230 } });
+    const L = sample(this.name); r.setLevel(L); r.render(new World(L, { physics: this.app.physics, animations: this.app.animations }), 1, { hud: false, cam: { x: -60, y: 90 } }); r.present();
   }
 
   async duplicate() {

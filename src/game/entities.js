@@ -5,6 +5,7 @@ import { clamp, rectsOverlap, approach, TAU } from '../core/math.js';
 import { buildSegments } from '../physics/geometry.js';
 import { makeCollider } from '../physics/collision.js';
 import { BTN } from '../core/input.js';
+import { VIEW_H } from './camera.js';
 
 export const REGISTRY = {};
 const define = (type, def, cls) => { cls.type = type; cls.def = { props: {}, ...def }; REGISTRY[type] = cls; };
@@ -702,7 +703,7 @@ class Boss extends Enemy {
   go(s) { this.state = s; this.t = 0; }
   wake() {
     this.go('enter'); this.w.boss = this; this.w.player.bail(); // a fight needs homing attacks, so no board
-    this.w.camera.lock = { x0: this.x0, x1: this.x1, y: this.floor - 288, on: this }; this.w.sound('bosswake', this.d.x, this.floor);
+    this.w.camera.lock = { x0: this.x0, x1: this.x1, y: this.floor - VIEW_H * 0.8, on: this }; this.w.sound('bosswake', this.d.x, this.floor);
     const wall = (x) => { const c = makeCollider(buildSegments([{ x: -20, y: -900 }, { x: 20, y: -900 }, { x: 20, y: 60 }, { x: -20, y: 60 }], true), x, this.floor); this.w.col.dynamic.add(c); return c; };
     this.walls = [wall(this.x0 - 20), wall(this.x1 + 20)];
   }

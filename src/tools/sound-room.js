@@ -72,8 +72,8 @@ class SoundRoom {
   pick(kind, name) { Object.assign(this.S, { kind, name }); this.refresh(); this.wave(); if (kind === 'sounds' && !name.startsWith('loop_')) this.play(); }
 
   key(e) {
-    if (isTyping(e) && e.key !== 'Escape') return; const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === 's') { e.preventDefault(); this.save(); } else if (e.ctrlKey && k === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); } else if (e.ctrlKey && k === 'y') { e.preventDefault(); this.redo(); }
+    if (isTyping(e) && e.key !== 'Escape') return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
+    if (c && k === 's') { e.preventDefault(); this.save(); } else if (c && k === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); } else if (c && k === 'y') { e.preventDefault(); this.redo(); }
     else if (e.key === ' ') { e.preventDefault(); this.play(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const l = this.order, i = l.findIndex(([q, n]) => q === this.S.kind && n === this.S.name); this.pick(...l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length]); }
   }

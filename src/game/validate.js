@@ -1,6 +1,7 @@
 // Level checks shared by the CLI and the Level Editor.
 import { normalizeLevel, pieceOutline, buildCollision, levelBounds } from './level.js';
-import { REGISTRY } from './entities.js';
+import { REGISTRY, prop } from './entities.js';
+import { TOKENS } from '../core/hints.js';
 
 /** Returns [{ text, x, y }]. An empty list means the level is fine. Pass the themes and songs to have their names checked too. */
 export function validateLevel(raw, themes = null, songs = null) {
@@ -25,6 +26,7 @@ export function validateLevel(raw, themes = null, songs = null) {
       const dyn = level.entities.some((o) => ['crumble', 'platform', 'phase'].includes(o.type) && Math.abs(o.x - e.x) < 80 && Math.abs(o.y - e.y) < 60);
       if (!dyn && !col.groundBelow(e.x, e.y - 40, 130)) add(`${e.type} at ${e.x}, ${e.y} is not standing on anything`, e.x, e.y);
     }
+    if (e.type === 'sign') for (const [all, w] of String(prop(e, 'text')).matchAll(/\{(\w*)\}/g)) if (!TOKENS.includes(w.toUpperCase())) add(`sign at ${e.x}, ${e.y} names the button ${all}, choose from ${TOKENS.map((t) => `{${t}}`).join(' ')}`, e.x, e.y);
     if (col.isInside(e.x, e.y - 30, null) && !['fan', 'gust', 'goo', 'switch', 'turret', 'tide', 'laser', 'meteor'].includes(e.type)) add(`${e.type} at ${e.x}, ${e.y} is buried in terrain`, e.x, e.y);
   }
   for (const l of level.loops) {

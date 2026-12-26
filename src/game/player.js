@@ -138,12 +138,20 @@ export class Player extends Body {
         if (this.gsp * ix > 0) this.gsp = ix * P.decel;
         if (this.skidding && this.w.frame % 3 === 0) this.w.effect('dust', this.x, this.y + this.hr);
       } else {
-        if (this.facing !== ix) { this.facing = ix; if (Math.abs(this.gsp) < 2) this.turnT = 8; }
         const top = P.topSpeed * od;
         if (Math.abs(this.gsp) < top) this.gsp = clamp(this.gsp + ix * P.accel * od, -top, top);
       }
-      if (!this.skidding) this.facing = ix;
+      if (!this.skidding && this.facing !== ix) this.turn(ix);
     } else this.gsp = approach(this.gsp, 0, P.friction);
+  }
+
+  /**
+   * Face the other way. The turn drawings go from the old side to the new one, so the state is flipped in
+   * animations.json and stays up until the last drawing. Turning back halfway picks up at the matching drawing.
+   */
+  turn(ix) {
+    const a = this.anim, full = a.lengthOf('turn'), done = this.turnT > 0 ? full - this.turnT : full;
+    this.facing = ix; this.turnT = done; a.restart('turn', full - done);
   }
 
   driveRoll(ix) {
@@ -553,6 +561,7 @@ export class Player extends Body {
     if (this.charge >= 0) return 'spindash';
     if (this.ball) return 'roll';
     if (this.slash > 0) { this.idle = 0; return 'slash'; }
+    if (this.turnT > 0 && !this.skidding) return 'turn';
     if (this.landT > 0 && sp < 2) return this.poundLand && this.w.frame - this.poundLand < 17 ? 'pound_land' : 'land';
     if (this.skidding) return 'skid';
     if (this.pushing && pad.x === this.pushing) return 'push';
@@ -560,12 +569,10 @@ export class Player extends Body {
       if (pad.held(BTN.DOWN)) { this.idle = 0; return 'crouch'; }
       if (pad.held(BTN.UP)) { this.idle = 0; return 'look_up'; }
       if (this.balance && Math.abs(this.angle) < 0.2) return 'teeter';
-      if (this.turnT > 0) return 'turn';
       const t = ++this.idle;
       return t > 960 ? 'sleep' : t > 540 && t < 640 ? 'idle_check' : t > 240 && t < 440 ? 'idle_bored' : 'idle';
     }
     this.idle = 0;
-    if (this.turnT > 0 && sp < 2) return 'turn';
     return sp >= S.sprint ? 'sprint' : sp >= S.run ? 'run' : sp >= S.jog ? 'jog' : 'walk';
   }
 }
