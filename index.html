@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.workers.dev https://*.ably.net wss://*.ably.net https://*.ably-realtime.com wss://*.ably-realtime.com http://localhost:8787 ws://localhost:8787">
+  <meta name="version" content="">
   <title>Flash the Raccoon</title>
+  <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="src/style.css">
 </head>
 <body>

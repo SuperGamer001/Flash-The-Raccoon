@@ -18,6 +18,7 @@ import { drawWeather, drawRifts } from './weather.js';
 import { isWild, SHOW_LAND_INTEGRITY } from './theme-schema.js';
 import { drawAvalanche } from './peak-draw.js';
 import { drawWild, drawGeyser, drawWater, drawDepths, drawStampede, drawMount } from './wild-draw.js';
+import { drawRivals, drawNames, drawOnlineHud } from './online-draw.js';
 import { HEAL_AT } from '../game/world.js';
 import { prop } from '../game/entities.js';
 import { clamp, lerp, mod, hash2, TAU } from '../core/math.js';
@@ -157,8 +158,8 @@ export class Renderer {
   }
 
   /** alpha interpolates between the last two simulation steps. */
-  render(w, alpha = 1, { hud = true, card = true, overlay = false, cam = null, run = null } = {}) {
-    const ctx = this.ctx, ui = this.ui, c = w.camera;
+  render(w, alpha = 1, { hud = true, card = true, overlay = false, cam = null, run = null, online = null } = {}) {
+    const ctx = this.ctx, ui = this.ui, c = w.camera; this.dye = online?.dye ?? null;
     this.begin();
     let cx = cam ? cam.x : lerp(c.px, c.x, alpha), cy = cam ? cam.y : lerp(c.py, c.y, alpha);
     if (c.shakeT > 0 && !cam) { cx += (hash2(this.t, 1) - 0.5) * Math.min(12, c.shakeT); cy += (hash2(this.t, 2) - 0.5) * Math.min(12, c.shakeT); }
@@ -175,9 +176,10 @@ export class Renderer {
     for (const e of w.entities) if (e.type === 'fan') this.drawFan(fg, e); else if (e.type === 'gust') this.drawGust(fg, e); else if (e.type === 'geyser') drawGeyser(this, fg, e); else if (e.type === 'water') drawDepths(this, fg, e);
     for (let i = Math.floor(cx / CHUNK); i * CHUNK < cx + W; i++) for (let j = Math.floor(cy / CHUNK); j * CHUNK < cy + H; j++) { const k = this.chunk(i, j); if (k.img) fg.drawImage(k.img, i * CHUNK - cx, j * CHUNK - cy); }
     if (w.finished && w.level.restore) this.healGround(fg, w, cx, cy);
+    if (online && hud) drawNames(this, ui, online);
     const glows = []; // volts and shots shine by themselves: the colour of the sky must not hide them
     for (const e of w.entities) if (e.type !== 'fan' && inView(e.x, e.y, WIDE.has(e.type) ? 2200 : 200)) { if (fg !== ctx && GLOWS.has(e.type) && e.kind !== 'clod' && e.kind !== 'quill') glows.push(e); else this.drawEntity(fg, e, w); }
-    this.drawPlayer(fg, w);
+    if (online) drawRivals(this, fg, w, online); this.drawPlayer(fg, w);
     for (const e of w.entities) if (e.type === 'hoop' && inView(e.x, e.y)) this.drawHoop(fg, e, 1); else if (e.type === 'goo' && inView(e.x, e.y, 2200)) this.drawGoo(fg, e); else if (e.type === 'water') drawWater(this, fg, e);
     for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); fg.drawImage(a.front, l.x - a.R - cx, l.y - l.r - a.R - cy); }
     for (const d of this.level.decor) if (d.layer === 'front' && back(d)) this.drawDecor(fg, d);
@@ -190,7 +192,7 @@ export class Renderer {
     this.post(ctx, corruptionAt(this.level, mid), w);
     if (this.fx.flash > 0) { ctx.globalAlpha = this.fx.flash / 14; ctx.fillStyle = '#e8fbff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } // a warp gate changes the whole picture at once
     if (overlay) this.drawOverlay(ctx, w);
-    if (hud) this.drawHud(ui, w, card, run);
+    if (hud) this.drawHud(ui, w, card, run, online);
     this.lookAhead(cx, cy, Math.sign(c.x - c.px) || 1);
   }
 
@@ -615,29 +617,42 @@ export class Renderer {
 
   tintedSheet(left, color) { const k = (left ? 'l' : 'r') + color; if (!this.tinted[k]) { const src = left ? this.sheets.left : this.sheets.right, c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const q = c.getContext('2d'); q.drawImage(src, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = color; q.fillRect(0, 0, c.width, c.height); this.tinted[k] = c; } return this.tinted[k]; }
 
+  /** One cell of Flash in the color of a player. His black mask stays black, and his white hair takes the most of it. */
+  dyedCell(sheet, cell, color) {
+    const all = (this.dyed ??= new Map()), k = `${sheet === this.sheets.left ? 'l' : 'r'}${cell}${color}`; let a = all.get(k); if (a) return a;
+    const s = this.animData.sheet, c = s.cell, q = (a = surface(c, c)).getContext('2d'), put = () => q.drawImage(sheet, (cell % s.cols) * c, Math.floor(cell / s.cols) * c, c, c, 0, 0, c, c);
+    put(); q.globalCompositeOperation = 'multiply'; q.fillStyle = color; q.fillRect(0, 0, c, c); q.globalCompositeOperation = 'destination-in'; put();
+    if (all.size > 900) all.clear(); all.set(k, a); return a;
+  }
+
   /** One cell of the sheet, planted at a body centre. Also used by the Animation Lab. */
-  drawCell(ctx, sheet, cell, x, y, { left = false, angle = 0, grounded = true, hr = 29, offset = [0, 0], up = false } = {}) {
-    const s = this.animData.sheet, c = s.cell, ax = left ? c - s.anchorX : s.anchorX;
+  drawCell(ctx, sheet, cell, x, y, { left = false, angle = 0, grounded = true, hr = 29, offset = [0, 0], up = false, dye = null } = {}) {
+    const s = this.animData.sheet, c = s.cell, ax = left ? c - s.anchorX : s.anchorX; if (dye) { sheet = this.dyedCell(sheet, cell, dye); cell = 0; }
     ctx.save(); ctx.translate(Math.round(x), Math.round(y)); if (up) ctx.scale(1, -1); if (angle) ctx.rotate(angle);
     ctx.drawImage(sheet, (cell % s.cols) * c, Math.floor(cell / s.cols) * c, c, c, Math.round(-ax + (left ? -offset[0] : offset[0])), Math.round((grounded ? hr - s.footY : -s.centerY) + offset[1]), c, c);
     ctx.restore();
   }
 
   drawPlayer(ctx, w) {
-    const p = w.player, x = lerp(p.px, p.x, this.alpha) - this.cx, y = lerp(p.py, p.y, this.alpha) - this.cy, left = (p.facing < 0) !== p.anim.flip, grounded = p.grounded || p.mode === 'grind';
+    const p = w.player, grounded = p.grounded || p.mode === 'grind';
     for (const g of this.fx.ghosts) { ctx.globalAlpha = (g.life / g.max) * 0.5; this.drawCell(ctx, this.tintedSheet(g.left, GHOSTS[g.gold ? 1 : 0]), g.cell, g.x - this.cx, g.y - this.cy, { left: g.left, angle: g.a, grounded: g.grounded, hr: g.hr, up: g.up }); }
-    ctx.globalAlpha = 1;
-    if ((p.mode === 'held' && !p.hang) || (p.invuln > 0 && w.frame % 6 < 3 && p.mode === 'free')) return;
+    ctx.globalAlpha = 1; if (!this.drawRacer(ctx, p, w, this.dye)) return;
+    // homing reticle
+    if (!grounded && !p.dashUsed && !p.board && p.mode === 'free' && !p.homing) { const t = w.findTarget(p); if (t) { const r = 18 + Math.round(Math.sin(w.frame * 0.2) * 2), X = Math.round(t.x - this.cx), Y = Math.round(t.y - this.cy); ctx.fillStyle = '#8dffb0'; for (const a of [-1, 1]) for (const b of [-1, 1]) { ctx.fillRect(X + a * r - (a > 0 ? 7 : 0), Y + b * r, 7, 2); ctx.fillRect(X + a * r, Y + b * r - (b > 0 ? 7 : 0), 2, 7); } } }
+  }
+  /** Flash himself, or a friend's Flash in their color, with what he rides and wears. False when he cannot be seen right now. */
+  drawRacer(ctx, p, w, dye = null) {
+    const x = lerp(p.px, p.x, this.alpha) - this.cx, y = lerp(p.py, p.y, this.alpha) - this.cy, left = (p.facing < 0) !== p.anim.flip, grounded = p.grounded || p.mode === 'grind';
+    if ((p.mode === 'held' && !p.hang) || (p.invuln > 0 && w.frame % 6 < 3 && p.mode === 'free')) return false;
     // ease the body into place when its height changes, so curling up never pops
     const seat = drawMount(this, ctx, p, w, x, y, p.facing < 0);
-    const body = (c) => this.drawCell(c, left ? this.sheets.left : this.sheets.right, p.anim.cell, seat?.[0] ?? x, seat?.[1] ?? y, { left, angle: p.visAngle, grounded, hr: p.hr, offset: p.anim.offset, up: p.grav < 0 });
+    const body = (c) => this.drawCell(c, left ? this.sheets.left : this.sheets.right, p.anim.cell, seat?.[0] ?? x, seat?.[1] ?? y, { left, angle: p.visAngle, grounded, hr: p.hr, offset: p.anim.offset, up: p.grav < 0, dye });
     if (p.overdrive > 0) this.overdriveAura(ctx, p, x, y, w.frame, body);
     body(ctx);
     if (p.stun > 0) for (let i = 0; i < 4; i++) { const a = w.frame * 0.16 + i * 1.57; ctx.fillStyle = i % 2 ? '#ffffff' : '#ffe23a'; ctx.fillRect(Math.round(x + Math.cos(a) * 19) - 2, Math.round(y - 36 * p.grav + Math.sin(a) * 6) - 2, 4, 4); } // dizzy
     if (p.slash > 6 && p.slash < 19) { const k = (19 - p.slash) / 13, d = p.facing; ctx.lineWidth = 5 * (1 - k) + 1; for (const [c, o] of [['#ff3b3b', 0], ['#fff0d8', 2]]) { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(x + d * 8, y - 2, 40 - o, d > 0 ? -1.9 + k * 1.2 : Math.PI + 1.9 - k * 1.2, d > 0 ? -1.2 + k * 2.4 : Math.PI + 1.2 - k * 2.4, d < 0); ctx.stroke(); } }
     if (p.shield) { ctx.globalAlpha = 0.14 + 0.05 * Math.sin(w.frame * 0.15); ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.fill(); ctx.globalAlpha = 0.9; ctx.strokeStyle = '#9af4ff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
-    // homing reticle
-    if (!grounded && !p.dashUsed && !p.board && p.mode === 'free' && !p.homing) { const t = w.findTarget(p); if (t) { const r = 18 + Math.round(Math.sin(w.frame * 0.2) * 2), X = Math.round(t.x - this.cx), Y = Math.round(t.y - this.cy); ctx.fillStyle = '#8dffb0'; for (const a of [-1, 1]) for (const b of [-1, 1]) { ctx.fillRect(X + a * r - (a > 0 ? 7 : 0), Y + b * r, 7, 2); ctx.fillRect(X + a * r, Y + b * r - (b > 0 ? 7 : 0), 2, 7); } } }
+    return true;
   }
 
   // ---- screen effects --------------------------------------------------------------
@@ -657,7 +672,7 @@ export class Renderer {
 
   // ---- HUD --------------------------------------------------------------------------
 
-  drawHud(ctx, w, card, run) {
+  drawHud(ctx, w, card, run, online = null) {
     const W = UI_W, H = UI_H, p = w.player, sh = '#141030', t = w.frame;
     ctx.drawImage(this.S.volt[(t >> 3) % 8], 10, 8); text(ctx, String(p.volts), 34, 11, p.volts === 0 && t % 40 < 20 ? '#ff5a5a' : '#ffffff', { scale: 2, shadow: sh });
     text(ctx, 'TIME', 12, 34, '#ffe23a', { shadow: sh }); text(ctx, clock(w.time, true), 42, 34, '#ffffff', { shadow: sh });
@@ -665,10 +680,11 @@ export class Renderer {
       text(ctx, 'BEST', 12, 46, '#9af4ff', { shadow: sh }); text(ctx, run.record ? clock(run.record.time, true) : '-:--.--', 42, 46, '#ffffff', { shadow: sh });
       const s = run.last, age = s ? w.frame - s.frame : 999; if (age < 150) { ctx.globalAlpha = Math.min(1, (150 - age) / 20); text(ctx, clock(s.time, true), W / 2, 40, '#ffffff', { align: 0.5, scale: 2, shadow: sh }); if (s.diff !== null) text(ctx, gapText(s.diff), W / 2, 60, s.diff <= 0 ? '#8dffb0' : '#ff9a7a', { align: 0.5, scale: 2, shadow: sh }); ctx.globalAlpha = 1; }
     }
+    if (online) drawOnlineHud(ctx, w, online);
     this.dangerArrows(ctx, w);
     text(ctx, String(w.stats.score).padStart(7, '0'), W - 12, 11, '#ffffff', { align: 1, scale: 2, shadow: sh });
     const c = w.corruption, integ = Math.max(0, Math.round(100 - c * 100)), j = c > 0.4 && hash2(t >> 3, 4) < c * 0.3 ? 1 : 0;
-    const showInteg = !run && (!isWild(this.theme(this.cx + VW / 2)) || SHOW_LAND_INTEGRITY); // a time attack has no corruption to measure
+    const showInteg = !run && !online && (!isWild(this.theme(this.cx + VW / 2)) || SHOW_LAND_INTEGRITY); // a time attack and a round with friends have no corruption to measure
     if (showInteg) { text(ctx, isWild(this.theme(this.cx + VW / 2)) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', W - 12 - 28 + j, 34, integ > 60 ? '#9af4ff' : integ > 25 ? '#ffc52e' : '#ff5a5a', { align: 1, shadow: sh }); text(ctx, integ + '%', W - 12, 34, '#ffffff', { align: 1, shadow: sh });
     ctx.fillStyle = sh; ctx.fillRect(W - 119, 44, 108, 6); for (let i = 0; i < 21; i++) { ctx.fillStyle = i < integ / 4.76 ? (integ > 60 ? '#22d3ee' : integ > 25 ? '#ffc52e' : '#ff3b3b') : '#2a2347'; ctx.fillRect(W - 117 + i * 5, 45 + (j && i % 4 === 0 ? 1 : 0), 4, 4); } }
     // speed

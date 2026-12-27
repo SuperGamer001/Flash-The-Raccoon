@@ -16,7 +16,9 @@
     "test": "node --test tests/",
     "validate": "node tools/ftr.mjs validate",
     "bot": "node tools/ftr.mjs bot",
-    "installer": "electron-builder --publish never"
+    "installer": "electron-builder --publish never",
+    "online": "node server/local.mjs",
+    "web": "node tools/build-web.mjs"
   },
   "devDependencies": {
     "electron": "^45.8.2",

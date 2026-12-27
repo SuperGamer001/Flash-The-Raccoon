@@ -1,0 +1,10 @@
+{
+  "name": "flash-the-raccoon-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "local": "node local.mjs",
+    "key": "npx wrangler@4 secret put ABLY_API_KEY",
+    "deploy": "node ../tools/build-web.mjs && npx wrangler@4 deploy"
+  }
+}

@@ -11,6 +11,7 @@ By InterLinked Creations and Planet Kodiak Games.
 - [The game](#the-game)
 - [Install guide](#install-guide)
 - [Run it from the source folder](#run-it-from-the-source-folder)
+- [Play with friends](#play-with-friends)
 - [If something goes wrong](#if-something-goes-wrong)
 - [How to play](#how-to-play)
 - [Make your own levels, animations and sounds](#make-your-own-levels-animations-and-sounds)
@@ -26,6 +27,7 @@ By InterLinked Creations and Planet Kodiak Games.
 - A way out of the city: vines, dandelion gliders, geysers, lakes to swim in or run across, running birds to ride, and beasts instead of robots.
 - Over the mountains and down the far side: a sled, ice, an avalanche, and the place the corruption comes from.
 - A campaign, and a Time Attack mode for beating your own best times.
+- Online rounds with up to eight friends in one room, on the desktop and in the browser.
 - Eighteen songs that bend out of shape as the corruption rises.
 - A level editor, animation editor and sound editor built into the game.
 - Keyboard or gamepad, plus mouse and touch in the menus. Hints show the buttons of whatever you are using.
@@ -104,11 +106,13 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 - **Time Attack:** pick any level you have unlocked and try to beat your best time. Every checkpoint shows how far ahead or behind your best run you are. The clock keeps running while Flash is knocked out. There is no corruption and there are no glitches here. Those belong to the campaign.
 - **Tag:** coming soon.
 
+**Play with friends** puts up to eight people into the same level at the same time. See [Play with friends](#play-with-friends).
+
 ![Time Attack level select: best times for the first three levels, none yet for the next three, and The Hollow still locked](docs/screenshots/time-attack.png)
 
 ## Install guide
 
-The game runs offline once it is installed. It was made and tested on Windows 11. The Mac version is built automatically and has not been tried on a real Mac yet. If you try it, please open an issue and say how it went.
+The game runs offline once it is installed. Only playing with friends needs the internet. It was made and tested on Windows 11. The Mac version is built automatically and has not been tried on a real Mac yet. If you try it, please open an issue and say how it went.
 
 ### Windows
 
@@ -184,6 +188,28 @@ Your options, unlocked levels and records are stored outside the game folder, so
 
 To remove the game again, delete the game folder.
 
+## Play with friends
+
+![A room with five friends, each with their own name and color, and three free places](docs/screenshots/friends-lobby.png)
+
+1. Choose **PLAY WITH FRIENDS** in the menu, type your name and pick a color. Your Flash gets that color for everybody in the room.
+2. One of you chooses **CREATE A ROOM** and tells the others the six letters and numbers of the room code.
+3. The others choose **JOIN A ROOM** and type it in. A room holds eight players.
+4. The host, who opened the room, picks a level and starts the round. The host can only pick levels they have unlocked themselves.
+
+![Five players in different colors on one rail, with names next to the friends and the list of players on the left](docs/screenshots/friends-round.png)
+
+- Everybody runs through the same level and sees the others with their names and colors. Enemies, volts and capsules are your own, so nobody can take them from you.
+- The list on the left shows how far everybody is, and who arrived first.
+- Friends do not wait: the round goes on while you are in the menu or in another window. In a browser, keep the game's tab in front, because browsers stop the ones you cannot see.
+- You can join while a round is running. The clock then already runs for you too.
+- If two of you want the same color, the second one gets a free one that looks different.
+- When the host leaves, the next player in the room takes over. The host can also remove somebody, and that person cannot come back into the room.
+- There is no corruption here, and nothing in these rounds changes your unlocked levels or records.
+- The desktop game and the browser version play together. The browser version needs a keyboard or a gamepad. A phone can only use the menus.
+
+How to get a server for you and your friends is described in [Set up online play](#set-up-online-play).
+
 ## If something goes wrong
 
 | What you see | What to do |
@@ -199,6 +225,9 @@ To remove the game again, delete the game folder.
 | No sound | Press **M**, in case the game is muted. Then check the volume under OPTIONS. |
 | The glitch effects bother you | Turn off **GLITCH EFFECTS** under OPTIONS. |
 | A level is locked | Finish the level before it in the campaign. |
+| "Online play is not set up in this copy of the game" | The game does not know a server yet. See [Set up online play](#set-up-online-play). |
+| "The server does not answer" | Check your connection, and that `data/online.json` has the address that `npm run deploy` printed. If you run the server on your own computer, check that its window is still open. A website that is not listed in `ALLOWED_ORIGINS` gets this message too. |
+| "Your game is a different version" | Everybody in a room needs the same version of the game, with the same levels. |
 
 Still stuck? Open an issue on the GitHub page with the text from the window.
 
@@ -229,7 +258,7 @@ Reach the Sky Gate at the end of each level, or the stone arch once you are out 
 | Mute | M | |
 | Fullscreen | F11; on a Mac, Ctrl+Command+F; or under OPTIONS | Under OPTIONS |
 
-In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a finger. The game pauses by itself when you switch to another window or the gamepad disconnects.
+In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a finger. The game pauses by itself when you switch to another window or the gamepad disconnects, except in a round with friends.
 
 ### Options
 
@@ -341,7 +370,49 @@ A melody is written as `note.length`, with the length in sixteenths: `e5.2 g5.2 
 
 ## For developers
 
-The game runs on [Electron](https://www.electronjs.org) and plain JavaScript, with no other libraries and no build step. electron-builder is only there to make the installers. Start it with `npm run dev`, change a file in `src/` or `data/`, press F5 in the game, and the change is there. Changes in `electron/` need a restart. The version number shown in the game comes from `package.json`.
+The game runs on [Electron](https://www.electronjs.org) and plain JavaScript, with no build step. The only library in the game is the one from [Ably](https://ably.com) that carries the messages between friends. electron-builder is only there to make the installers. Start it with `npm run dev`, change a file in `src/` or `data/`, press F5 in the game, and the change is there. Changes in `electron/` need a restart. The version number shown in the game comes from `package.json`.
+
+### Set up online play
+
+There are two parts. **Ably** carries everything the players send each other while they play. The **server** in `server/` is small: it opens rooms, decides who may enter, keeps the results, and hands out short-lived passes for Ably. The Ably key stays on that server. It is never part of the game, the website or this repository.
+
+**Try it on your own computer.** This needs no account:
+
+```
+npm run online
+```
+
+Then open `http://localhost:8787` in a browser, or start the desktop game with `npm run dev`. A small stand-in on your computer takes the place of Ably. To be two people, use the desktop game and a browser, or two different browsers. Two windows of the same browser count as the same person.
+
+**Use the real Ably.**
+
+1. Make a free account at [ably.com](https://ably.com) and create an app.
+2. Under **API Keys**, create a key that may *publish*, *subscribe* and use *presence*, and check **Revocable tokens**. With that, somebody the host removes is cut off at once. Without it, it can take up to ten minutes until they can no longer listen.
+3. In the app's settings, add a rule for `flash` with **Server-side batching enabled** and an interval of 200 ms. It puts the moves of several players into one message. Without it, a full room goes past the hourly limit of the free plan after about a quarter of an hour.
+4. Copy `server/.dev.vars.example` to `server/.dev.vars` and put the key behind `ABLY_API_KEY=`. Git ignores that file. Treat the key like a password: do not send it to anybody or put it anywhere else.
+5. Run `npm run online` again. It says whether it uses the real Ably.
+
+**Play over the internet.** Your friends have to reach the server, so it needs a place on the web. It is ready for [Cloudflare Workers](https://workers.cloudflare.com), whose free plan is enough for a group of friends, and the browser version of the game goes there too:
+
+```
+cd server
+npm run deploy                 puts the server and the website online, and prints the address
+npm run key                    asks for the Ably key and stores it there as a secret
+```
+
+The first time, this opens a browser window so you can log in to Cloudflare. Your friends can now play at the printed address. For the desktop game and for GitHub Pages, put the same address into `data/online.json`, for example `{ "server": "https://flash-the-raccoon.your-name.workers.dev" }`, before you build the installers. It has to be the address that `npm run deploy` printed, not one of Ably. Restart the game afterwards. Run `npm run deploy` again after every change to the levels or the physics, because everybody in a room needs the same ones.
+
+**Put the browser version on GitHub Pages.** GitHub Pages only hands out files, so the game there uses the same server on Cloudflare as the desktop game does.
+
+1. The server has to know the website. Its address is in `ALLOWED_ORIGINS` in `server/wrangler.jsonc`, without the name of the repository: `https://supergamer001.github.io`. In a copy of this repository, put your own there. Then run `npm run deploy` in `server/`.
+2. Commit and push, with `data/online.json` in it.
+3. On GitHub, open **Settings**, **Pages**. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and press **Save**.
+
+A few minutes later the game is at `https://supergamer001.github.io/Flash-The-Raccoon/`. There is nothing to build, and every push to `main` updates it. If a push changes the levels or the physics, run `npm run deploy` as well.
+
+The server is one function that takes a request and returns a response (`server/src/app.js`), so it can move to another host. `server/local.mjs` shows how it runs in plain Node. If it moves to your own domain, add the address to `connect-src` in `index.html`. Every other website that uses the server has to be listed in `ALLOWED_ORIGINS`, separated by commas.
+
+What the server does not trust: names are cleaned up, player ids come from a signed pass, a pass for Ably opens one room only and ends after ten minutes, and a finishing time has to fit the server's own clock. Positions are only drawn, never used for anything else.
 
 ### Releasing a new version
 
@@ -374,6 +445,8 @@ node tools/ftr.mjs shot 12000                        screenshot from the real ga
 node tools/ftr.mjs replay captures/<file>.json --trace=60
 node tools/ftr.mjs bot level1 --seeds=4              a bot plays the level and reports deaths and stalls
 node tools/pace.mjs level1                           lists enemies that stand in a fast stretch
+npm run online                                       the server for playing with friends, on this computer
+npm run web                                          put the browser version into dist/web
 npm test
 ```
 
@@ -392,8 +465,13 @@ src/render/      all drawing. Backgrounds, terrain, enemies and the studio logos
                  painted by code. The files starting with wild- draw the planet's ground,
                  the ones starting with peak- the mountains and what is behind them
 src/audio/       the synthesizer, and the player that follows the game
+src/net/         playing with friends. transport.js is the only file that knows Ably, and
+                 protocol.js has everything the game and the server agree on
 src/tools/       F1 to F4
-tools/           command line, bot, and the scripts that generated the levels and the icon
+server/          the server for playing with friends: src/room.js has the rules of a room,
+                 src/worker.js runs it on Cloudflare, local.mjs on your own computer
+tools/           command line, bot, the browser version, and the scripts that generated
+                 the levels and the icon
 tests/           npm test
 docs/            screenshots for this page
 .github/         the workflow that builds the installers for a release

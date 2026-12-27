@@ -1,0 +1,20 @@
+// How the backend runs on Cloudflare. There are no secrets in here: the Ably key is set
+// with "npm run key", and for "wrangler dev" it is read from .dev.vars
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "flash-the-raccoon",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  // the web version of the game, made by tools/build-web.mjs
+  "assets": { "directory": "../dist/web", "binding": "ASSETS", "run_worker_first": ["/v1/*"] },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomBox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomBox"] }],
+  // tries in a minute: new players and room codes for each address, everything else for each player
+  "ratelimits": [
+    { "name": "FEW", "namespace_id": "7101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "MANY", "namespace_id": "7102", "simple": { "limit": 120, "period": 60 } }
+  ],
+  // websites other than this one that may use the server, separated by commas: scheme and
+  // host only, no path. This is the GitHub Pages version of the game
+  "vars": { "ALLOWED_ORIGINS": "https://supergamer001.github.io" }
+}

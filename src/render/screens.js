@@ -8,7 +8,7 @@ import { paintChunk, preparePieces } from './terrain.js';
 import { clock, gapText } from '../game/save.js';
 import { isWild, SHOW_LAND_INTEGRITY } from './theme-schema.js';
 
-const SH = '#141030';
+export const SH = '#141030';
 let logo = null, deck = null, mixed = null;
 
 /** The cyan block letters with the fat yellow outline from the FLASH cover art. */
@@ -23,11 +23,11 @@ function buildLogo() {
 }
 
 /** The bottom line of every menu: what the buttons do, and the version of the game. */
-function foot(ctx, app, hint) {
+export function foot(ctx, app, hint) {
   const o = { shadow: SH }; if (hint) text(ctx, fill(hint, app.input.device), W / 2, H - 14, '#d8d2f4', { ...o, align: 0.5 });
   text(ctx, 'V' + app.version + (app.devMode ? ' DEV' : ''), W - 10, H - 14, '#d8d2f4', { ...o, align: 1 });
 }
-const NAV = '{OK}: SELECT   {BACK}: BACK';
+export const NAV = '{OK}: SELECT   {BACK}: BACK';
 
 export function drawTitle(app, r) {
   const ctx = r.ctx, ui = r.ui, t = r.t; ctx.globalAlpha = 1;
@@ -42,7 +42,7 @@ export function drawTitle(app, r) {
   if (app.screen !== 'title' && !app.splash) return; // another menu lies on top
   logo ??= buildLogo(); ui.drawImage(logo, Math.round((W - logo.width) / 2) + 4, 26 + Math.round(Math.sin(t * 0.03) * 3));
   text(ui, 'THE RACCOON', W / 2, 122, '#ffffff', { align: 0.5, scale: 3, shadow: SH });
-  const rows = app.items.length; menu(ui, app, 426, rows > 6 ? 162 : 170, rows > 6 ? 20 : 26);
+  const rows = app.items.length; menu(ui, app, 426, rows > 6 ? 158 : 166, rows > 6 ? 19 : 26);
   if (app.notice && app.t < app.notice.until) { ui.fillStyle = '#141030e0'; ui.fillRect(0, 142, W, 17); text(ui, app.notice.text, W / 2, 147, '#8dffb0', { align: 0.5 }); }
   if (app.devMode) text(ui, `${toolKey(1)} DEV PANEL  ${toolKey(2)} ANIMATIONS  ${toolKey(3)} LEVELS  ${toolKey(4)} SOUND`, W / 2, H - 28, '#ffe81a', { align: 0.5, shadow: SH });
   foot(ui, app, app.input.device === 'keys' ? `{OK}: SELECT   ${fullscreenKey()}: FULLSCREEN   M: MUTE` : '{OK}: SELECT');
@@ -60,8 +60,8 @@ function menu(ctx, app, x, y, gap = 20) {
 }
 
 export function drawPause(app, r) {
-  const ctx = r.ui; ctx.fillStyle = '#0b0818b8'; ctx.fillRect(0, 0, W, H);
-  text(ctx, 'PAUSED', W / 2, 92, '#19f0ff', { align: 0.5, scale: 4, shadow: SH }); menu(ctx, app, W / 2, 160, 22);
+  const ctx = r.ui, live = app.mode === 'online'; ctx.fillStyle = live ? '#0b081890' : '#0b0818b8'; ctx.fillRect(0, 0, W, H); if (live) text(ctx, 'THE OTHERS KEEP RUNNING', W / 2, 134, '#b3add9', { align: 0.5, shadow: SH });
+  text(ctx, live ? 'MENU' : 'PAUSED', W / 2, 92, '#19f0ff', { align: 0.5, scale: 4, shadow: SH }); menu(ctx, app, W / 2, 160, 22);
   foot(ctx, app, app.fromTool ? 'ESC: BACK TO THE TOOL' : '{OK}: SELECT   {PAUSE}: RESUME');
 }
 
@@ -101,7 +101,7 @@ const RANK = { S: '#ffe81a', A: '#8dffb0', B: '#19f0ff', C: '#ffc52e', D: '#ff9a
 function padlock(ctx, x, y, c) { ctx.fillStyle = c; ctx.fillRect(x + 4, y, 12, 3); ctx.fillRect(x + 2, y + 2, 4, 10); ctx.fillRect(x + 14, y + 2, 4, 10); ctx.fillRect(x, y + 11, 20, 15); ctx.fillStyle = SH; ctx.fillRect(x + 8, y + 15, 4, 4); ctx.fillRect(x + 9, y + 18, 2, 4); }
 
 /** A place of the game drifting by under a dark veil, with a heading. Returns the canvas for the menu. */
-function page(app, r, theme, title) {
+export function page(app, r, theme, title) {
   const ctx = r.ui; r.ctx.globalAlpha = 1; r.drawBg(r.ctx, r.background(theme), r.t * 1.2, null, 1); ctx.fillStyle = '#0b081866'; ctx.fillRect(0, 0, W, H);
   text(ctx, title, W / 2, 24, '#19f0ff', { align: 0.5, scale: 3, shadow: SH }); return ctx;
 }
@@ -110,7 +110,7 @@ function card(app, ctx, i, y, h) {
   const on = i === app.menu, x = 90 + (on && app.nudge > 0 ? Math.round(Math.sin(app.nudge) * 4) : 0); app.hit(i, 90, y, 460, h);
   ctx.fillStyle = on ? '#141030f0' : '#141030a8'; ctx.fillRect(x, y, 460, h); ctx.fillStyle = on ? '#ffe81a' : '#352d62'; ctx.fillRect(x, y, on ? 4 : 1, h); ctx.fillRect(x + (on ? 456 : 459), y, on ? 4 : 1, h); return x;
 }
-function backRow(app, ctx, i, y) { const on = i === app.menu; app.hit(i, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); }
+export function backRow(app, ctx, i, y) { const on = i === app.menu; app.hit(i, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); }
 
 const MODES = [['TIME ATTACK', 'PICK A LEVEL YOU HAVE UNLOCKED AND RACE THE CLOCK', '#8dffb0'], ['TAG', 'COMING SOON', '#ffc52e']];
 export function drawChallenge(app, r) {
@@ -160,7 +160,7 @@ function drawRun(app, r) {
   if (q > 90) text(ctx, !fair ? 'NOT SAVED: DEV TOOLS WERE USED' : better ? 'NEW RECORD!' : 'NO NEW RECORD THIS TIME', W / 2, 218, !fair ? '#ffc52e' : better ? (q % 30 < 20 ? '#ffe81a' : '#ffffff') : '#b3add9', { align: 0.5, scale: better ? 3 : 1, shadow: SH });
   if (q >= 100) { buttons(app, ctx); foot(ctx, app, '{OK}: SELECT'); }
 }
-function buttons(app, ctx) {
+export function buttons(app, ctx) {
   const it = app.items, g = 170; it.forEach(([label], i) => { const x = W / 2 + (i - (it.length - 1) / 2) * g, on = i === app.menu; app.hit(i, x - 80, 300, 160, 29); if (on) { ctx.fillStyle = '#141030'; ctx.fillRect(x - 76, 304, 152, 21); ctx.fillStyle = '#ffe81a'; ctx.fillRect(x - 76, 304, 3, 21); ctx.fillRect(x + 73, 304, 3, 21); } text(ctx, label, x, 311, on ? '#ffe81a' : '#ffffff', { align: 0.5, shadow: SH }); });
 }
 
