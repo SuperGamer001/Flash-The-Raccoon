@@ -29,6 +29,9 @@ export function drawWeather(r, ctx, kind, cx, cy) {
   } else if (kind === 'snow') for (let i = 0; i < 110; i++) {
     const s = 0.5 + hash2(i, 54) * 0.9, x = mod(hash2(i, 55) * X - t * 0.8 * s + Math.sin(t * 0.02 + i) * 14 - cx * s, X) - 40, y = mod(hash2(i, 56) * Y + t * 1.5 * s - cy * s, Y) - 20, q = s > 1.1 ? 3 : 2;
     ctx.globalAlpha = 0.55 + s * 0.3; ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(x), Math.round(y), q, q);
+  } else if (kind === 'ash') for (let i = 0; i < 76; i++) { // flakes that sink, and a few sparks that rise
+    const up = i % 6 === 0, s = 0.5 + hash2(i, 57) * 0.8, x = mod(hash2(i, 58) * X + t * 0.35 * s + Math.sin(t * 0.016 + i) * 24 - cx * s, X) - 40, y = mod(hash2(i, 59) * Y + t * (up ? -0.7 : 0.6) * s - cy * s, Y) - 20, q = s > 0.95 ? 3 : 2;
+    ctx.globalAlpha = up ? 0.55 + 0.4 * Math.sin(t * 0.07 + i) : 0.5 + s * 0.2; ctx.fillStyle = up ? '#ff8af4' : i % 3 ? '#c8bcc4' : '#8c808c'; ctx.fillRect(Math.round(x), Math.round(y), q, q);
   } else if (kind === 'fireflies') for (let i = 0; i < 60; i++) {
     const s = 0.5 + hash2(i, 51) * 0.7, x = mod(hash2(i, 52) * X + Math.sin(t * 0.011 + i) * 40 - cx * s, X) - 40, y = mod(hash2(i, 53) * Y + Math.cos(t * 0.013 + i * 1.7) * 26 - cy * s, Y) - 20, k = Math.max(0, Math.sin(t * 0.045 + i * 1.3));
     ctx.fillStyle = '#d8ff9a'; ctx.globalAlpha = k * 0.22; ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 6, 6); ctx.globalAlpha = k; ctx.fillRect(Math.round(x), Math.round(y), 2, 2);

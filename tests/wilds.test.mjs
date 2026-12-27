@@ -21,15 +21,16 @@ const run = (w, n, m = 0, until = () => false) => { for (let i = 0; i < n; i++) 
 const find = (w, type) => w.entities.find((e) => e.type === type);
 
 test('on the ground there are no loops, no rails and nothing from the city', () => {
-  for (const name of ['level4.json', 'level5.json']) {
+  for (const name of ['level4.json', 'level5.json', 'level6.json', 'level7.json']) {
     const L = json('data/levels/' + name), wildAt = (x) => { const z = L.zones[zoneIndexAt(L, x)]; return isWild(themes[z.theme]) && z.theme !== 'cloudfall'; }; // the clouds are still between the two
     for (const l of L.loops) assert.ok(!wildAt(l.x), `${name}: loop at ${l.x}`);
     for (const r of L.rails) for (const p of r.points) assert.ok(!wildAt(p[0]), `${name}: rail at ${p[0]}`);
     for (const e of L.entities) if (wildAt(e.x)) assert.ok(REGISTRY[e.type].def.wild || ['volts', 'tide'].includes(e.type), `${name}: ${e.type} at ${e.x}`);
-    for (const e of L.entities) if (wildAt(e.x) && e.type === 'tide') assert.equal(e.look, 'stampede');
+    for (const e of L.entities) if (wildAt(e.x) && e.type === 'tide') assert.equal(e.look, { 'level6.json': 'avalanche', 'level7.json': 'null' }[name] ?? 'stampede');
     for (const d of L.decor) if (wildAt(d.x)) assert.ok(d.type in WILD_DECOR, `${name}: ${d.type} at ${d.x}`);
   }
-  const L = json('data/levels/level5.json'); assert.equal(L.loops.length + L.rails.length, 0); assert.ok(L.zones.every((z) => isWild(themes[z.theme])), 'level 5 never leaves the ground');
+  for (const name of ['level5.json', 'level6.json', 'level7.json']) { const L = json('data/levels/' + name); assert.equal(L.loops.length + L.rails.length, 0); assert.ok(L.zones.every((z) => isWild(themes[z.theme])), `${name} never leaves the ground`); }
+  const L = json('data/levels/level5.json');
   const size = L.zones.map((z) => themes[z.theme].range), city = L.zones.map((z) => themes[z.theme].city); // the mountains come closer and the city stays behind
   for (let i = 1; i < size.length; i++) { assert.ok(size[i] >= size[i - 1], 'mountains'); assert.ok(city[i] <= city[i - 1], 'city'); }
 });

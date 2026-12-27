@@ -9,9 +9,9 @@ import { isTyping } from '../core/input.js';
 
 const GROUPS = {
   Flash: ['jump', 'double', 'dash', 'homing', 'land', 'pound', 'quake', 'skid', 'roll', 'charge', 'release', 'wallkick', 'slash', 'hurt', 'die'],
-  'Pickups and flow': ['volt', 'scatter', 'shield', 'shieldbreak', 'overdrive', 'pop', 'checkpoint', 'heal'],
+  'Pickups and flow': ['volt', 'scatter', 'shield', 'shieldbreak', 'overdrive', 'overdriveout', 'pop', 'checkpoint', 'heal'],
   Movement: ['spring', 'booster', 'bumper', 'raillock', 'trick', 'board', 'boardlost', 'load', 'cannon', 'jet'],
-  'Out in the wild': ['boing', 'creak', 'puff', 'geyser', 'splash', 'skim', 'stroke', 'hoof', 'flap', 'rustle', 'squelch', 'rumble'], Beasts: ['snort', 'croak', 'buzz', 'shell', 'snap', 'dig', 'spit', 'squawk', 'roar'],
+  'Out in the wild': ['boing', 'creak', 'puff', 'geyser', 'splash', 'skim', 'stroke', 'hoof', 'flap', 'rustle', 'squelch', 'rumble'], 'Snow and crystal': ['gale', 'sled', 'icecrack', 'shatter', 'powder', 'crystal'], Beasts: ['hoot', 'husk', 'screech', 'snort', 'croak', 'buzz', 'shell', 'snap', 'dig', 'spit', 'squawk', 'roar'],
   'World and enemies': ['crumble', 'smash', 'rock', 'charged', 'strike', 'thunder', 'aim', 'orb', 'bolt', 'zap', 'clang', 'explode', 'bosswake', 'bosshit', 'bigexplode'],
   Menus: ['move', 'select', 'back', 'tally', 'rank'],
 };

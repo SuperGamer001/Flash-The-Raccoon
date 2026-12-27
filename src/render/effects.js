@@ -59,6 +59,13 @@ export class Effects {
         case 'hoof': for (let i = 0; i < 2; i++) this.add(x + rr(-8, 8), y - 2, -(pl.vx ?? 0) * 0.12 + rr(-0.6, 0.6), rr(-1.6, -0.3), 22, i ? '#e8d8b0' : '#ffffffaa', rr(3, 6), -0.01); break;
         case 'flap': for (let i = 0; i < 10; i++) this.add(x + rr(-24, 24), y + 10, rr(-1.6, 1.6), rr(0.6, 3), 24, i % 3 ? '#ffffff' : '#2ea39c', rr(2, 5)); break;
         case 'steedlost': for (let i = 0; i < 18; i++) this.add(x + rr(-20, 20), y + rr(-10, 10), rr(-3, 3) + d * 1.5, rr(-4, -0.5), 56, ['#2ea39c', '#74d8bc', '#e2483c', '#ffc52e'][i % 4], rr(3, 5), 0.07); break;
+        // over the mountains
+        case 'gust': for (let i = 0; i < 14; i++) this.add(x - d * rr(0, 60), y + rr(-34, 20), d * rr(5, 13), rr(-0.6, 0.3), rr(18, 32), i % 3 ? '#ffffff' : '#a8e8ff', rr(2, 4)); break;
+        case 'powder': for (let i = 0; i < 3; i++) this.add(x + rr(-12, 8) * d, y - 2, -d * rr(0.4, 2.6), rr(-3.4, -0.6), 28, i ? '#ffffff' : '#c4dcf4', rr(2, 5), 0.1); break;
+        case 'snow': for (let i = 0; i < 22; i++) this.add(x + rr(-14, 14), y + rr(-12, 8), rr(-4, 4), rr(-5, -0.4), 38, i % 3 ? '#ffffff' : '#b4cae6', rr(3, 7), 0.22); break;
+        case 'ice': this.ring(x, y, 34, 12, '#d4f4ff', 3); for (let i = 0; i < 18; i++) this.add(x + rr(-7, 7), y + rr(-24, 24), rr(-3.4, 3.4), rr(-4, 0.4), 34, ['#ffffff', '#9ad4f0', '#5aa0d0'][i % 3], rr(2, 5), 0.24); break;
+        case 'shards': for (let i = 0; i < 12; i++) this.add(x + rr(-24, 24), y - 4, rr(-2.4, 2.4), rr(-6.4, -1.4), 32, ['#ff8af4', '#b83ae0', '#ffe4ff'][i % 3], rr(2, 5), 0.2); break;
+        case 'sledlost': for (let i = 0; i < 18; i++) this.add(x + rr(-26, 26), y + rr(-4, 4), rr(-3, 3) + d * 1.5, rr(-5, -1), 46, ['#9a6a3c', '#ffffff', '#6b4426', '#dceaf8'][i % 4], rr(3, 6), 0.24); break;
         case 'ghost': this.ghosts.push({ x, y, up: pl.grav < 0, cell: pl.anim.cell, left: (pl.facing < 0) !== pl.anim.flip, a: pl.visAngle, life: 12, max: 12, grounded: false, hr: pl.hr }); break;
       }
     }

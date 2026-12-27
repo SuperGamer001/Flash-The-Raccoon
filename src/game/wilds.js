@@ -4,7 +4,7 @@
 
 import { clamp, approach, rectsOverlap, TAU } from '../core/math.js';
 import { BTN } from '../core/input.js';
-import { REGISTRY, define, num, pick, Entity, Solid, Hazard, Enemy, Shot, Wave, Boss, bossProps, walkProps, patrol, settle, slab } from './entities.js';
+import { REGISTRY, define, num, pick, Entity, Solid, Hazard, Enemy, Shot, Wave, Boss, bossProps, walkProps, patrol, settle, slab, prop } from './entities.js';
 
 const wild = (type, def, cls) => define(type, { wild: true, ...def }, cls), city = (type) => REGISTRY[type], like = (type) => REGISTRY[type].def.props;
 const G = 0.33; // the pull on everything out here, the same as on Flash
@@ -117,6 +117,7 @@ wild('water', {
 });
 
 wild('strider', { label: 'Strider (running bird)', group: 'Movement', role: 'board', w: 60, h: 60 }, class extends city('board') {
+  constructor(w, d) { super(w, d); this.hw = 46; this.hh = 26; this.reach = 300; } // higher than a double jump: whoever flies over the bird lands on its back
   update(p) { this.t++; if (this.cool > 0) this.cool--; if (this.cool === 0 && p.mode === 'free' && !p.board && this.touches(p)) { p.mountBoard(true); this.cool = 180; this.w.score(0, this.x, this.y - 50, 'STRIDER'); } }
 });
 wild('nest', { label: 'Strider nest (ride ends)', group: 'Movement', role: 'board_end', w: 70, h: 30 }, class extends city('board_end') {});
@@ -173,14 +174,15 @@ wild('mud', { label: 'Mud', group: 'Hazards', w: 200, h: 16, props: { width: num
   /** Grabs the feet of a runner. A roll slides through, a jump goes over. */
   update(p) {
     this.t++; if (!p.grounded || p.mode !== 'free' || Math.abs(p.x - this.x) > this.hw || Math.abs(p.y + p.hr - this.y) > 30) return;
-    if (p.ball || p.board) p.gsp *= 0.985; else if (Math.abs(p.gsp) > 2.6) p.gsp = approach(p.gsp, Math.sign(p.gsp) * 2.6, 0.55);
+    if (p.board) return; // a ride skims over it
+    if (p.ball) p.gsp *= 0.985; else if (Math.abs(p.gsp) > 2.6) p.gsp = approach(p.gsp, Math.sign(p.gsp) * 2.6, 0.55);
     if (Math.abs(p.gsp) > 1 && this.t % 9 === 0) this.w.effect('mud', p.x, p.y + p.hr, { snd: 'squelch' }); p.mud = 4;
   }
 });
 
 /** A rock that follows the ground downhill until it meets a wall, a hard hit, or the end of its way. */
 export class Roller extends Hazard {
-  constructor(w, d) { super(w, d); this.type = 'roller'; this.dir = d.dir; this.v = d.speed; this.vx = d.dir * d.speed; this.vy = d.vy ?? 0; this.left = d.range; this.r = d.r ?? 24; this.hw = this.hh = this.r; this.turn = 0; }
+  constructor(w, d) { super(w, d); this.type = 'roller'; this.dir = d.dir; this.v = d.speed; this.vx = d.dir * d.speed; this.vy = d.vy ?? 0; this.left = d.range; this.r = d.r ?? 24; this.hw = this.hh = this.r; this.turn = 0; this.look = d.look ?? 'rock'; }
   update(p) {
     this.t++; this.px = this.x; this.py = this.y; const col = this.w.col, r = this.r;
     this.vy += G; this.x += this.vx; this.y += this.vy; this.left -= Math.abs(this.vx); this.turn += this.vx / r;
@@ -189,18 +191,18 @@ export class Roller extends Hazard {
     const wall = col.raycast(this.x, this.y, this.dir, 0, r + 4, null, { solidOnly: true });
     if ((wall && Math.abs(wall.seg.nx) > 0.8) || this.left <= 0 || this.y > this.w.killY(this.x)) { this.break(); return; }
     if (Math.hypot(p.x - this.x, p.y - this.y) > r + p.hr * 0.7 || !p.canAct) return;
-    if (p.attacking) { this.break(); this.w.score(50, this.x, this.y - 20, '50'); if (!p.grounded) p.bounce(); } else p.hurt(this.x);
+    if (p.attacking || p.plowing) { this.break(); this.w.score(50, this.x, this.y - 20, '50'); if (!p.grounded && !p.board) p.bounce(); } else p.hurt(this.x);
   }
-  break() { this.remove(); this.w.effect('rubble', this.x, this.y, { snd: 'rock' }); }
+  break() { this.remove(); if (this.look === 'snow') this.w.effect('snow', this.x, this.y, { snd: 'powder' }); else this.w.effect('rubble', this.x, this.y, { snd: 'rock' }); }
 }
 
 wild('boulder', {
   label: 'Rolling boulders', group: 'Hazards', w: 60, h: 60,
-  props: { dir: pick('Rolls', -1, [-1, 1]), speed: num('Speed', 4, 1, 9, 0.5), period: num('Period (frames)', 190, 60, 900, 10), range: num('Distance', 1500, 100, 6000, 50), offset: num('Offset', 0, 0, 1800, 5) },
+  props: { dir: pick('Rolls', -1, [-1, 1]), speed: num('Speed', 4, 1, 9, 0.5), period: num('Period (frames)', 190, 60, 900, 10), range: num('Distance', 1500, 100, 6000, 50), offset: num('Offset', 0, 0, 1800, 5), look: pick('Made of', 'rock', ['rock', 'snow']) },
 }, class extends Hazard {
   constructor(w, d) { super(w, d); this.hw = this.hh = 26; }
   get next() { const c = this.get('period'); return c - ((this.w.frame + this.get('offset')) % c); }
-  update() { this.t++; if (this.next === 30) this.w.sound('rumble', this.x, this.y); if (this.next === 1) this.w.spawn(new Roller(this.w, { type: 'roller', x: this.x, y: this.y, dir: +this.get('dir'), speed: this.get('speed'), range: this.get('range') })); }
+  update() { this.t++; if (this.next === 30) this.w.sound('rumble', this.x, this.y); if (this.next === 1) this.w.spawn(new Roller(this.w, { type: 'roller', x: this.x, y: this.y, dir: +this.get('dir'), speed: this.get('speed'), range: this.get('range'), look: this.get('look') })); }
 });
 
 wild('chestnuts', { label: 'Falling chestnuts', group: 'Hazards', role: 'meteor', w: 200, h: 24, props: like('meteor') }, class extends city('meteor') {});
@@ -283,6 +285,7 @@ wild('shellback', { label: 'Shellback', group: 'Enemies', w: 52, h: 36, props: w
   update(p) {
     this.t++; this.px = this.x; this.py = this.y; if (this.flash > 0) this.flash--;
     if (this.state === 'walk') { patrol(this, 0.5); this.flash++; this.fight(p); return; }
+    if (this.trampled(p)) return;
     if (this.w.slashHits(this)) { this.damage(p, 'slash'); return; }
     if (this.state === 'shell') { if (p.canAct && this.flash === 0 && this.touches(p)) { const dir = Math.sign(this.x - p.x); if (!p.grounded) p.bounce(6); this.kick(p, dir); } else if (this.t > 260) this.go('walk'); return; }
     const col = this.w.col; this.v = Math.max(0, this.v - 0.015); this.x += this.dir * this.v; // the sliding shell follows the ground and drops off ledges
@@ -315,12 +318,15 @@ wild('snapper', { label: 'Snapjaw plant', group: 'Enemies', w: 50, h: 60, props:
 });
 
 wild('pike', { label: 'Leaping pike', group: 'Enemies', w: 60, h: 34, props: { height: num('Leap height', 190, 60, 500, 10), range: num('Leaps along', 120, -400, 400, 10), period: num('Period (frames)', 170, 90, 900, 10), offset: num('Offset', 0, 0, 1800, 5) } }, class extends Enemy {
-  constructor(w, d) { super(w, d); this.hw = 22; this.hh = 13; this.points = 200; this.homing = false; this.out = false; this.y = this.py = d.y + 60; this.a = 0; }
+  constructor(w, d) { super(w, d); this.hw = 22; this.hh = 13; this.points = 200; this.homing = false; this.out = false; const pool = w.level.entities.find((o) => o.type === 'water' && Math.abs(o.x - d.x) < prop(o, 'width') / 2); this.deep = Math.min(52, (pool ? prop(pool, 'height') : 120) * 0.45); this.y = this.py = d.y + this.deep; this.a = 0; }
   update(p) {
     this.t++; this.px = this.x; this.py = this.y; const h = this.get('height'), n = Math.round(2 * Math.sqrt((2 * h) / 0.3)), k = (this.w.frame + this.get('offset')) % this.get('period'), r = this.get('range'); this.dir = Math.sign(r) || 1;
     this.soon = this.get('period') - k < 40; const was = this.out; this.out = this.homing = k < n;
     if (this.out) { const u = k / n; this.x = this.d.x + r * u; this.y = this.d.y + 24 - (h + 24) * 4 * u * (1 - u); this.a = Math.atan2(-(h * 4 * (1 - 2 * u)) / n, r / n); if (!was) { this.px = this.x; this.py = this.y; } this.fight(p); }
-    else { this.x = this.px = this.d.x; this.y = this.py = this.d.y + 60; }
+    else { // under water it swims back to where it jumps from, easy to follow with the eye
+      const u = (k - n) / Math.max(1, this.get('period') - n), s = u * u * (3 - 2 * u); this.x = this.d.x + r * (1 - s); this.y = this.d.y + 24 + (this.deep - 24) * Math.min(1, u * 5, (1 - u) * 5) + Math.sin(k * 0.09) * 4; this.a = 0; if (Math.abs(r) > 20 && u > 0.04 && u < 0.86) this.dir = -Math.sign(r);
+      if (was) { this.px = this.x; this.py = this.y; }
+    }
     if (this.out !== was) this.w.effect('splash', this.out ? this.d.x : this.d.x + r, this.d.y, { v: 6, snd: 'splash' });
   }
 });
@@ -350,6 +356,8 @@ class Freed extends Entity {
   update() {
     this.t++; this.px = this.x; this.py = this.y;
     if (this.kind === 'gravelmaw') { this.y = this.floor + 90 - 150 * clamp(Math.min(this.t, 190 - this.t) / 40, 0, 1); if (this.t > 190) this.remove(); return; } // looks around once more and digs itself in
+    if (this.kind === 'frostwing') { const k = Math.max(0, this.t - 50); this.y = this.floor - 40 - Math.min(170, this.t * 2.2) - k * 1.6; this.x += Math.min(6, k * 0.08); if (this.t > 260) this.remove(); return; }
+    if (this.kind === 'splinter') { const k = Math.max(0, this.t - 80); this.y = this.floor - 110 - Math.sin(this.t * 0.1) * 6 - k * k * 0.05; this.x += k * 0.06; if (this.t === 80) this.w.sound('crystal', this.x, this.y); if (this.t % 2 === 0) this.w.effect('zap', this.x, this.y, { snd: '' }); if (this.t > 260) this.remove(); return; } // up and over the mountains, toward the city
     if (this.t > 60) { this.x += Math.min(5, (this.t - 60) * 0.1); this.y = this.floor - Math.abs(Math.sin(this.t * 0.16)) * 9; } if (this.x > this.end) this.remove();
   }
 }
@@ -384,10 +392,10 @@ wild('tusker', { label: 'Boss: Old Tusker', group: 'Enemies', w: 150, h: 110, pr
       }
     }
   }
-  /** The tusks: running into them hurts, whatever Flash is doing. */
+  /** The tusks: an attack from the front bounces off, and just standing in the way hurts. */
   fight(p) {
     const front = this.state === 'charge' && this.t >= 46 && this.daze === 0 && (p.x - this.x) * this.dir > 10 && p.y + p.hr > this.y - 18;
-    if (front && p.canAct && this.touches(p) && p.overdrive === 0) { if (this.flash > 0) this.flash--; p.hurt(this.x); return false; }
+    if (front && p.canAct && this.touches(p) && p.overdrive === 0) { if (this.flash > 0) this.flash--; if (p.attacking) { if (p.stun === 0) this.deflect(p); } else if (p.stun === 0) p.hurt(this.x); return false; }
     return super.fight(p);
   }
   after() { free(this, 'tusker', 'OLD TUSKER IS FREE'); }
@@ -432,4 +440,176 @@ wild('gravelmaw', { label: 'Boss: Gravelmaw', group: 'Enemies', w: 110, h: 160, 
   }
   fight(p) { if (this.y > this.floor + 26) { if (this.flash > 0) this.flash--; return false; } return super.fight(p); }
   after() { free(this, 'gravelmaw', 'GRAVELMAW IS FREE'); }
+});
+
+// ---------------------------------------------------------------- over the mountains: snow and ice
+
+const facing = (e, p) => Math.sign(p.x - e.x) || e.dir;
+
+wild('windrush', {
+  label: 'Tailwind', group: 'Movement', role: 'booster', w: 120, h: 44, props: { dir: pick('Direction', 1, [1, -1]), power: num('Speed', 17, 8, 26, 0.5) },
+}, class extends city('booster') {
+  constructor(w, d) { super(w, d); this.hw = 44; this.hh = 30; }
+  update(p) { this.t++; if (this.fire > 0) this.fire--; if (p.grounded && this.fire === 0 && this.touches(p)) { this.fire = 24; p.boost(+this.get('dir'), this.get('power')); this.w.effect('gust', this.x, this.y - 12, { dir: +this.get('dir'), snd: 'gale' }); } }
+});
+
+wild('sled', { label: 'Bark sled', group: 'Movement', role: 'board', w: 76, h: 26 }, class extends city('board') {
+  update(p) { this.t++; if (this.cool > 0) this.cool--; if (this.cool === 0 && p.mode === 'free' && !p.board && this.touches(p)) { p.mountBoard(false, true); this.cool = 180; this.w.score(0, this.x, this.y - 40, 'SLED'); } }
+});
+wild('snowdrift', { label: 'Snowdrift (sled ride ends)', group: 'Movement', role: 'board_end', w: 120, h: 40 }, class extends city('board_end') {});
+
+wild('ice', { label: 'Ice', group: 'Movement', w: 200, h: 16, props: { width: num('Width', 320, 48, 4000, 16), height: num('Reaches up and down', 60, 20, 1200, 20) } }, class extends Entity {
+  constructor(w, d) { super(w, d); this.hw = this.get('width') / 2; this.hh = this.get('height') / 2; }
+  /** Nothing to hold on to: speed stays, and so does the direction. */
+  update(p) { this.t++; if (p.grounded && p.mode === 'free' && Math.abs(p.x - this.x) < this.hw && Math.abs(p.y + p.hr - this.y) < Math.max(30, this.hh)) { p.ice = 4; if (!p.board && Math.abs(p.gsp) > 5 && this.t % 5 === 0) this.w.effect('powder', p.x - p.facing * 10, p.y + p.hr, { dir: p.facing }); } }
+});
+
+/** Hangs from a ceiling, cracks when somebody comes near, and falls a moment later. */
+wild('icicle', { label: 'Icicle', group: 'Hazards', w: 26, h: 60, props: { reach: num('Falls when Flash is within', 170, 60, 500, 10), back: num('Grows back after (frames)', 260, 60, 1800, 20) } }, class extends Hazard {
+  constructor(w, d) { super(w, d); this.hw = 9; this.hh = 26; this.grow = 1; this.state = 'hang'; this.vy = 0; this.y = this.py = d.y + 28; }
+  get danger() { return this.state === 'shake' || this.state === 'fall'; }
+  go(s) { this.state = s; this.t = 0; }
+  smash() { if (this.state === 'gone') return; this.w.effect('ice', this.x, this.y, { snd: 'shatter' }); this.go('gone'); this.grow = 0; }
+  update(p) {
+    this.t++; this.px = this.x; this.py = this.y; if (this.state === 'gone') { if (this.t > this.get('back')) { this.y = this.py = this.d.y + 28; this.vy = 0; this.grow = Math.min(1, this.grow + 0.03); if (this.grow === 1) this.go('hang'); } return; }
+    if (this.w.slashHits(this)) { this.smash(); return; }
+    if (this.state === 'hang') { if (p.canAct && p.y > this.y && p.y - this.y < 640 && Math.abs(p.x + clamp(p.vx * 14, -170, 170) - this.x) < this.get('reach') / 2 + 30) { this.go('shake'); this.w.sound('icecrack', this.x, this.y); } return; }
+    if (this.state === 'shake') { if (this.t > 26) this.go('fall'); return; }
+    this.vy = Math.min(this.vy + G, 12); this.y += this.vy;
+    if (this.touches(p)) { if (p.canAct && (p.attacking || p.plowing)) { this.smash(); this.w.score(20); return; } if (p.hurt(this.x)) { this.smash(); return; } }
+    if (this.w.col.raycast(this.x, this.y - this.vy, 0, 1, this.hh + this.vy, null) || this.y > this.w.killY(this.x)) this.smash();
+  }
+});
+
+wild('owl', { label: 'Snow owl', group: 'Enemies', w: 60, h: 48, props: { ...walkProps, reach: num('Swoops across', 380, 160, 700, 20) } }, class extends Enemy {
+  constructor(w, d) { super(w, d); this.hw = 18; this.hh = 16; this.points = 200; this.state = 'perch'; this.home = this.y; }
+  go(s) { this.state = s; this.t = 0; }
+  /** Sits in the air and stares, hoots, and then comes down in a long bow and up again on the other side. */
+  update(p) {
+    this.t++; this.px = this.x; this.py = this.y;
+    if (this.state === 'perch') { this.y = this.home + Math.sin(this.w.frame * 0.06 + this.d.x) * 5; this.dir = facing(this, p); if (this.t > 60 && this.sees(p, 420, 340) && p.y > this.y - 30) { this.go('warn'); this.w.sound('hoot', this.x, this.y); } }
+    else if (this.state === 'warn') { this.dir = facing(this, p); if (this.t > 30) { this.ax = this.x; this.ay = this.y; this.bx = this.x + this.dir * this.get('reach'); const mid = (this.ax + this.bx) / 2, h = this.w.col.raycast(mid, this.y, 0, 1, 700, null); this.low = clamp(p.y, this.y + 40, h ? Math.max(this.y + 40, h.y - 22) : p.y + 40); this.go('swoop'); this.w.sound('flap', this.x, this.y); } }
+    else { const u = this.t / 78; this.x = this.ax + (this.bx - this.ax) * u; this.y = this.ay + (this.low - this.ay) * Math.sin(u * Math.PI); if (u >= 1) { this.home = this.y; this.go('perch'); this.t = -30; } }
+    this.fight(p);
+  }
+});
+
+// ---------------------------------------------------------------- behind the mountains: what the corruption grows
+
+/** Crystals that shoot out of the ground and sink back, in a steady beat. `once`: a single time, for the boss. */
+export class Crystals extends Hazard {
+  constructor(w, d) { super(w, d); this.hw = this.get('width') / 2; this.ext = 0; this.time(); }
+  get tall() { return this.get('length'); }
+  get box() { return { x: this.x - this.hw + 5, y: this.y - this.tall * this.ext, w: this.hw * 2 - 10, h: this.tall * this.ext }; }
+  time() {
+    if (this.d.once) { this.live = this.t >= this.d.wait && this.t < this.d.wait + 30; this.warn = this.t < this.d.wait; return this.t; }
+    const on = this.get('on'), c = Math.max(1, on + this.get('off')), k = (this.w.frame + this.get('offset')) % c; this.live = k < on; this.warn = !this.live && c - k < 34; return k;
+  }
+  update(p) {
+    this.t++; const was = this.live; this.time(); if (this.live && !was) { this.w.sound('crystal', this.x, this.y); this.w.effect('shards', this.x, this.y); }
+    this.ext = approach(this.ext, this.live ? 1 : 0, this.live ? 0.22 : 0.09); if (this.d.once && !this.live && !this.warn && this.ext === 0) { this.remove(); return; }
+    if (this.ext > 0.3 && this.touches(p)) { if (p.plowing && !this.d.once) { this.remove(); this.w.effect('shards', this.x, this.y - 30, { snd: 'shatter' }); } else this.hit(p); }
+  }
+}
+wild('crystal', {
+  label: 'Growing crystals', group: 'Hazards', role: 'laser', w: 70, h: 90,
+  props: { width: num('Width', 70, 30, 300, 10), length: num('Height', 96, 40, 240, 4), on: num('Out for (frames)', 50, 10, 600, 5), off: num('Gone for (frames)', 110, 20, 600, 5), offset: num('Offset', 0, 0, 1200, 5) },
+}, Crystals);
+
+wild('chime', { label: 'Ringing crystal (color switch)', group: 'Platforms', role: 'toggle', w: 50, h: 60, props: like('toggle') }, class extends city('toggle') {});
+wild('shardrock', { label: 'Crystal block', group: 'Platforms', role: 'colorblock', w: 96, h: 24, props: like('colorblock') }, class extends city('colorblock') {});
+
+/** Looks like a dead stump, apart from its eyes. Jumps at whoever comes close, and needs a rest after that. */
+wild('husk', { label: 'Husk', group: 'Enemies', w: 54, h: 50, props: walkProps }, class extends Enemy {
+  constructor(w, d) { super(w, d); this.hw = 19; this.hh = 20; this.points = 250; this.state = 'still'; this.vx = this.vy = 0; settle(this); }
+  go(s) { this.state = s; this.t = 0; }
+  update(p) {
+    this.t++; this.px = this.x; this.py = this.y; const col = this.w.col;
+    if (this.state === 'still') { if (this.t > 40 && this.sees(p, 270, 150)) { this.go('wake'); this.w.sound('husk', this.x, this.y); } }
+    else if (this.state === 'wake') { this.dir = facing(this, p); if (this.t > 32) { this.vx = this.dir * 4.6; this.vy = -6.4; this.angle = 0; this.go('leap'); } }
+    else if (this.state === 'leap') {
+      this.vy += G; this.x += this.vx; this.y += this.vy; if (col.raycast(this.x, this.y, this.dir, 0, this.hw, null, { solidOnly: true })) { this.x = this.px; this.vx = 0; }
+      const h = this.vy > 0 && col.raycast(this.x, this.y - 10, 0, 1, this.hh + 10 + this.vy, null); if (h) { this.y = h.y - this.hh; this.angle = h.angle; this.go('tired'); this.w.effect('dust', this.x, h.y); } else if (this.y > this.w.killY(this.x)) this.remove();
+    } else if (this.t > 85) this.go('still');
+    this.fight(p);
+  }
+});
+
+// ---------------------------------------------------------------- the last two great ones
+
+wild('frostwing', { label: 'Boss: Frostwing', group: 'Enemies', w: 150, h: 120, props: bossProps(9, 210) }, class extends Boss {
+  constructor(w, d) { super(w, d); this.title = 'FROSTWING'; this.song = 'beast'; this.points = 14000; this.attacks = ['sweep', 'hail', 'gale']; this.hw = 42; this.hh = 36; this.sink = 0.8; this.tired = 0; }
+  arrive(p) { if (this.t === 34) this.w.sound('screech', this.x, this.y); this.dir = facing(this, p); super.arrive(); }
+  rest(p) { this.dir = facing(this, p); super.rest(); }
+  /** Down in the snow, out of breath: the best moment to hit it. */
+  pant(frames) { this.y = approach(this.y, this.floor - this.hh, 6); if (++this.tired > frames) { this.tired = 0; this.go('idle'); } }
+  attack(p, quick) {
+    const w = this.w, edge = (s) => (s < 0 ? this.x0 + 90 : this.x1 - 90);
+    switch (this.state) {
+      case 'sweep': { // up at one side, down over the snow with its claws out, up again at the other
+        const n = Math.round(96 / quick);
+        if (this.tired > 0) { this.pant(84 / quick); break; }
+        if (this.t < 46) { this.dir = -this.side; this.glide(edge(this.side), this.hoverY - 10, 0.11); if (this.t === 8) w.sound('screech', this.x, this.y); this.sx = this.x; this.sy = this.y; }
+        else if (this.t <= 46 + n) { const u = (this.t - 46) / n; this.x = this.sx + (edge(-this.side) - this.sx) * u; this.y = this.sy + (this.floor - 46 - this.sy) * Math.min(1, Math.sin(u * Math.PI) * 1.5); if (this.y > this.floor - 70 && this.t % 3 === 0) w.effect('powder', this.x, this.floor, { dir: this.dir }); }
+        else if (this.phase2 && ++this.n < 2) { this.side *= -1; this.t = 14; } else this.tired = 1;
+        break;
+      }
+      case 'hail': { // beats its wings high up and lets ice fall, some of it where Flash is standing
+        this.dir = facing(this, p); this.glide(this.d.x + Math.sin(this.t * 0.03) * 200, this.hoverY - 24, 0.07); const every = Math.round(30 / quick);
+        if (this.t > 40 && (this.t - 40) % every === 0 && this.t < 40 + every * 8) { for (const x of [p.x + (p.x - p.px) * 24, w.rng.range(this.x0 + 60, this.x1 - 60), ...(this.phase2 ? [w.rng.range(this.x0 + 60, this.x1 - 60)] : [])]) w.spawn(new Shot(w, { type: 'shot', x: clamp(x, this.x0 + 40, this.x1 - 40), y: this.floor - 440, vx: 0, vy: 0.6, kind: 'ice' })); w.sound('icecrack', this.x, this.y); this.flapT = 10; }
+        if (this.flapT > 0) this.flapT--; if (this.t > 60 + every * 8) this.go('idle');
+        break;
+      }
+      case 'gale': { // lands at one end and blows: wind in the face, and snowballs with it
+        if (this.tired > 0) { this.pant(96 / quick); break; }
+        if (this.t < 52) { this.dir = -this.side; this.glide(edge(this.side), this.floor - this.hh, 0.1); }
+        else if (this.t < 215) {
+          this.y = approach(this.y, this.floor - this.hh, 5); const k = this.phase2 ? 0.14 : 0.11, away = -this.side; if (p.canAct || p.mode === 'hurt') { if (p.grounded) p.gsp += away * k; else p.vx = clamp(p.vx + away * k, -9, 9); }
+          if (this.t % 10 === 0) w.effect('gust', this.x + away * 60, this.floor - 20 - (this.t % 30) * 3, { dir: away }); if (this.t % 40 === 12) w.sound('gale', this.x, this.y);
+          const every = Math.round(50 / quick); if ((this.t - 60) % every === 0 && this.t < 200) w.spawn(new Roller(w, { type: 'roller', x: this.x + away * 60, y: this.floor - 40, dir: away, speed: 4.6 * quick, range: this.x1 - this.x0 - 190, r: 19, look: 'snow' }));
+        } else this.tired = 1;
+        break;
+      }
+    }
+  }
+  after() { free(this, 'frostwing', 'FROSTWING IS FREE'); }
+});
+
+wild('hollowheart', { label: 'Boss: The Hollow Heart', group: 'Enemies', w: 130, h: 140, props: bossProps(10, 190) }, class extends Boss {
+  constructor(w, d) { super(w, d); this.title = 'THE HOLLOW HEART'; this.song = 'heart'; this.points = 18000; this.attacks = ['spikes', 'ring', 'quake']; this.hw = 38; this.hh = 44; this.sink = 0.25; this.open = 0; }
+  /** The shell has to be open. It opens after every attack, when the heart hangs low and glows. */
+  get bare() { return this.open > 0.6; }
+  update(p) { super.update(p); if (this.state === 'sleep') return; this.open = approach(this.open, ['bare', 'dying'].includes(this.state) ? 1 : 0, 0.05); this.homing = this.homing && this.bare; }
+  rest() { this.glide(this.d.x + Math.sin(this.w.frame * 0.015) * 260, this.hoverY + Math.sin(this.w.frame * 0.05) * 10); if (this.t > 34) this.next(); }
+  attack(p, quick) {
+    const w = this.w;
+    switch (this.state) {
+      case 'spikes': { // a row of crystals runs through the ground, from one end to the other
+        this.glide(this.side < 0 ? this.x0 + 120 : this.x1 - 120, this.hoverY - 10, 0.06); const n = Math.floor((this.x1 - this.x0 - 80) / 78), step = Math.max(4, Math.round(7 / quick)), i = (this.t - 40) / step;
+        if (i >= 0 && i < n && Number.isInteger(i)) w.spawn(new Crystals(w, { type: 'crystal', x: this.side < 0 ? this.x0 + 50 + i * 78 : this.x1 - 50 - i * 78, y: this.floor, width: 58, length: 92, once: true, wait: 34 }));
+        if (i > n + 9) { if (this.phase2 && ++this.n < 2) { this.side *= -1; this.t = 24; } else this.go('bare'); }
+        break;
+      }
+      case 'ring': { // splinters in all directions, with room between them
+        this.glide(this.d.x, this.hoverY + 34, 0.05); const every = Math.round(56 / quick), k = (this.t - 44) / every;
+        if (k >= 0 && k < (this.phase2 ? 4 : 3) && Number.isInteger(k)) { const c = this.phase2 ? 11 : 9; for (let i = 0; i < c; i++) { const a = ((i + (k % 2) * 0.5) / c) * TAU; w.spawn(new Shot(w, { type: 'shot', x: this.x + Math.cos(a) * 30, y: this.y + Math.sin(a) * 30, vx: Math.cos(a) * 2.7 * quick, vy: Math.sin(a) * 2.7 * quick, kind: 'shard' })); } w.sound('crystal', this.x, this.y); w.effect('shards', this.x, this.y); }
+        if (this.t > 50 + every * (this.phase2 ? 4 : 3)) this.go('bare');
+        break;
+      }
+      case 'quake': { // hangs over Flash, drops, and sends waves both ways
+        if (this.t < 58) this.glide(clamp(p.x, this.x0 + 80, this.x1 - 80), this.hoverY - 20, 0.09); else if (this.t < 72) this.y -= 1.2;
+        else if (this.t < 110 && this.y < this.floor - this.hh) { this.y = Math.min(this.floor - this.hh, this.y + 13); if (this.y >= this.floor - this.hh) { w.shake(14); w.effect('quake', this.x, this.floor); w.effect('shards', this.x, this.floor); w.sound('smash', this.x, this.y); for (const v of this.phase2 ? [-5.6, -3.4, 3.4, 5.6] : [-4.2, 4.2]) w.spawn(new Wave(w, { type: 'wave', x: this.x + v * 11, y: this.floor - 12, vx: v, kind: 'crystal' })); this.t = 110; } }
+        else if (this.t > 140) { if (this.phase2 && ++this.n < 2) this.t = 10; else this.go('bare'); }
+        break;
+      }
+      case 'bare': this.glide(this.x + clamp((this.d.x - this.x) * 0.2, -40, 40), this.floor - 92 + Math.sin(this.t * 0.06) * 10, 0.07); if (this.t > 150 / quick) this.go('idle'); break;
+    }
+  }
+  damage(p, how) { const r = super.damage(p, how); if (this.state === 'bare') this.t = Math.max(this.t, 60); return r; }
+  fight(p) {
+    if (this.bare || this.state === 'dying') return super.fight(p); if (this.flash > 0) this.flash--;
+    if (!p.canAct || !this.touches(p) || p.stun > 0) { if (this.flash === 0 && this.w.slashHits(this)) { this.flash = 12; this.w.effect('clang', this.x, this.y); } return false; }
+    if (p.attacking) { if (this.flash === 0) this.deflect(p); } else if (this.flash === 0) p.hurt(this.x); return false;
+  }
+  after() { free(this, 'splinter', 'ONE SPLINTER GOT AWAY'); }
 });

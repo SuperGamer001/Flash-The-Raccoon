@@ -6,6 +6,7 @@ import { approach, clamp, wrapAngle, lerpAngle } from '../core/math.js';
 import { Animator } from './animator.js';
 
 const DEG = Math.PI / 180;
+const LEDGE_HELP = 34; // how far below the top of a ledge a jump may come in and still make it, px
 
 export class Player extends Body {
   constructor(world) {
@@ -22,9 +23,9 @@ export class Player extends Body {
       x, y, px: x, py: y, vx: 0, vy: 0, gsp: 0, angle: 0, grounded: false, layer: 1, hr: this.P.bodyHeight,
       mode: 'free', facing: 1, ball: false, charge: -1, jumping: false, doubleUsed: false, dashUsed: false,
       dashTime: 0, target: null, homing: 0, pound: 0, lock: 0, coyote: 0, buffer: 0, slash: 0, spin: 0, trick: 0,
-      invuln: 0, board: false, shield: false, overdrive: 0, wallSlide: 0, wallGrace: 0, wallDir: 0, launched: 0, tumble: false,
+      invuln: 0, stun: 0, scramble: 0, scrambleV: 0, board: false, shield: false, overdrive: 0, wallSlide: 0, wallGrace: 0, wallDir: 0, launched: 0, tumble: false,
       updraft: 0, idle: 0, landT: 0, turnT: 0, skidding: false, chain: 0, rail: null, railS: 0, deadT: 0, winT: 0, visAngle: 0,
-      swim: 0, drift: 0, mud: 0, hang: null, hangAngle: 0, steed: false, ground: null, balance: 0, pushing: 0, getUp: 0, crouching: false, lookUp: 0, grav: 1, mir: 1, col: this.w.col,
+      swim: 0, drift: 0, mud: 0, ice: 0, hang: null, hangAngle: 0, steed: false, sled: false, ground: null, balance: 0, pushing: 0, getUp: 0, crouching: false, lookUp: 0, grav: 1, mir: 1, col: this.w.col,
     });
     this.loopState.clear();
     this.lastSafe = { x, y };
@@ -67,6 +68,9 @@ export class Player extends Body {
     return { x: this.x - w / 2, y: this.y - h / 2, w, h };
   }
 
+  /** On a hoverboard or a strider, fast enough to go through whatever stands in the way. */
+  get plowing() { return this.board && (this.mode === 'grind' || (this.grounded ? Math.abs(this.gsp) : Math.abs(this.vx)) > 5); }
+
   /** Reach of the staff, or null. */
   get slashBox() {
     if (this.slash <= 0 || this.slash > 16) return null;
@@ -78,9 +82,10 @@ export class Player extends Body {
   // ---- frame ---------------------------------------------------------------
 
   update(pad) {
-    this.px = this.x; this.py = this.y;
-    for (const k of ['lock', 'coyote', 'buffer', 'slash', 'invuln', 'overdrive', 'landT', 'turnT', 'wallGrace', 'updraft', 'getUp', 'spin', 'trick', 'launched', 'swim', 'mud']) if (this[k] > 0) this[k]--;
+    this.px = this.x; this.py = this.y; if (this.overdrive === 1) this.w.sound('overdriveout', this.x, this.y);
+    for (const k of ['lock', 'coyote', 'buffer', 'slash', 'invuln', 'overdrive', 'landT', 'turnT', 'wallGrace', 'updraft', 'getUp', 'spin', 'trick', 'launched', 'swim', 'mud', 'ice', 'stun', 'scramble']) if (this[k] > 0) this[k]--;
     if (pad.pressed(BTN.JUMP)) this.buffer = this.P.jumpBufferFrames;
+    if (this.stun > 0) this.buffer = 0;
     this.landed = false;
     if (this.grav < 0) this.mirror(true);
 
@@ -147,7 +152,7 @@ export class Player extends Body {
     const before = Math.abs(this.gsp);
     this.moveGround();
     if (!this.grounded) { this.onLeaveEdge(); return; }
-    if (this.pushing && before > 7 && this.board) this.bail();
+    if (this.pushing && before > 7 && this.board) { this.w.effect('bump', this.x + this.pushing * this.wr, this.y); this.w.shake(3); } // a wall stops a ride, but Flash stays on and can hop over it
 
     // slip off walls and ceilings when too slow
     const steep = Math.abs(this.angle) / DEG;
@@ -164,15 +169,15 @@ export class Player extends Body {
     if (ix && !held) {
       if (this.gsp * ix < 0) {
         if (Math.abs(this.gsp) > 6) { this.skidding = true; if (this.w.frame - (this.skidT ?? -99) > 26) { this.skidT = this.w.frame; this.w.sound('skid', this.x, this.y); } }
-        this.gsp += ix * P.decel;
+        this.gsp += ix * P.decel * (this.ice > 0 ? 0.3 : 1);
         if (this.gsp * ix > 0) this.gsp = ix * P.decel;
         if (this.skidding && this.w.frame % 3 === 0) this.w.effect('dust', this.x, this.y + this.hr);
       } else {
         const top = P.topSpeed * od;
-        if (Math.abs(this.gsp) < top) this.gsp = clamp(this.gsp + ix * P.accel * od, -top, top);
+        if (Math.abs(this.gsp) < top) this.gsp = clamp(this.gsp + ix * P.accel * od * (this.ice > 0 ? 0.6 : 1), -top, top);
       }
       if (!this.skidding && this.facing !== ix) this.turn(ix);
-    } else this.gsp = approach(this.gsp, 0, P.friction);
+    } else this.gsp = approach(this.gsp, 0, P.friction * (this.ice > 0 ? 0.08 : 1)); // on ice nothing brakes him
   }
 
   /**
@@ -203,7 +208,7 @@ export class Player extends Body {
     if (Math.abs(this.gsp) < cruise) this.gsp += this.facing * P.boardThrust * (this.gsp * this.facing < 4 ? 2.5 : 1);
     else this.gsp = approach(this.gsp, this.facing * cruise, ix === -this.facing ? 0.3 : 0.05);
     if (Math.abs(this.gsp) > 1) this.facing = Math.sign(this.gsp);
-    if (this.steed) { if (this.w.frame % 9 === 0) this.w.effect('hoof', this.x - this.facing * 12, this.y + this.hr); } else if (this.w.frame % 2 === 0) this.w.effect('board', this.x - this.facing * 20, this.y + this.hr);
+    if (this.steed) { if (this.w.frame % 9 === 0) this.w.effect('hoof', this.x - this.facing * 12, this.y + this.hr); } else if (this.w.frame % 2 === 0) this.w.effect(this.sled ? 'powder' : 'board', this.x - this.facing * 20, this.y + this.hr, { dir: this.facing });
   }
 
   updateCharge(pad) {
@@ -239,6 +244,7 @@ export class Player extends Body {
   }
 
   startSlash() {
+    if (this.stun > 0) return;
     if (this.board) { if (!this.spin) { this.spin = 24; this.w.sound('slash', this.x, this.y); } return; }
     if (this.slash > 0 || this.ball) return;
     this.slash = 22;
@@ -267,6 +273,7 @@ export class Player extends Body {
 
     if (this.buffer > 0) {
       if (this.coyote > 0 && !this.jumping) { this.airJump(P.jump); this.jumping = true; }
+      else if (this.updraft > 0 && this.vy < -7) this.buffer = 0; // rising in a geyser: a jump would only slow him down or throw him off the rock
       else if (this.wallGrace > 0 && !this.board) this.wallJump();
       else if (!this.doubleUsed) {
         if (this.steed) { this.doubleUsed = true; this.buffer = 0; this.vy = Math.min(this.vy, -6.8); this.w.effect('flap', this.x, this.y + 10); } // a strider beats its wings
@@ -276,6 +283,7 @@ export class Player extends Body {
     }
     if (pad.pressed(BTN.ACTION)) {
       if (this.board) { if (!this.spin) { this.spin = 24; this.w.sound('slash', this.x, this.y); } }
+      else if (this.stun > 0) { /* dizzy */ }
       else if (pad.held(BTN.DOWN)) { this.w.sound('pound', this.x, this.y); this.pound = 1; this.vx *= 0.25; this.vy = -3.5; this.jumping = false; this.setBall(true); return; }
       else if (!this.dashUsed) this.startDash(pad);
     }
@@ -300,7 +308,9 @@ export class Player extends Body {
 
     // walls
     this.wallSlide = 0;
-    if (!this.board && this.dashTime === 0 && this.swim === 0) {
+    if (ix * this.scrambleV < 0) this.scramble = 0;
+    if (this.scramble > 0) { this.vx = this.scrambleV; this.wallGrace = 0; }
+    else if (!this.board && this.dashTime === 0 && this.swim === 0) {
       const dir = ix || this.wallDir;
       if (dir && this.touchingWall(dir)) {
         this.wallDir = dir;
@@ -327,10 +337,20 @@ export class Player extends Body {
   }
 
   moveAirAndRails() {
-    const x0 = this.x, f0 = this.y + this.hr;
+    const x0 = this.x, f0 = this.y + this.hr, v0 = this.vx;
     this.moveAir();
+    if (!this.grounded && this.wall && v0 * this.wall > 1) this.clamber(v0);
     if (!this.grounded) this.catchRail(x0, f0);
     if (this.landed) this.onLand();
+  }
+
+  /** A jump that comes up just short of a ledge: Flash scrambles over the edge and keeps his speed. */
+  clamber(v) {
+    if (this.vy < -2.5 || this.scramble > 0 || this.pound > 0 || this.homing > 0 || this.swim > 0) return;
+    const d = this.wall, feet = this.y + this.hr, h = this.col.raycast(this.x + d * (this.wr + 7), feet - LEDGE_HELP - 2, 0, 1, LEDGE_HELP + 2, this, { filter: (g) => g.ny < -0.8 && !g.loop });
+    if (!h || this.col.raycast(h.x, h.y - 2, 0, -1, this.P.ballHeight * 2 + 6, this, { solidOnly: true })) return;
+    this.vy = -Math.sqrt(2 * this.P.gravity * (feet - h.y + 7)); this.scramble = 20; this.scrambleV = v; this.wallSlide = 0; this.wallGrace = 0; this.jumping = false; this.dashTime = 0;
+    this.w.effect('dust', this.x + d * this.wr, feet);
   }
 
   setBall(on) {
@@ -345,7 +365,7 @@ export class Player extends Body {
   }
 
   touchingWall(dir) {
-    const o = { solidOnly: true, filter: (g) => Math.abs(g.ny) < 0.3 };
+    const o = { solidOnly: true, filter: (g) => g.ny > -0.3 && (g.ny < 0.3 || (g.ny < 0.85 && !g.loop && !g.owner)) };
     return !!(this.col.raycast(this.x, this.y - 8, dir, 0, this.wr + 3, this, o) && this.col.raycast(this.x, this.y + 8, dir, 0, this.wr + 3, this, o));
   }
 
@@ -360,6 +380,7 @@ export class Player extends Body {
   }
 
   startDash(pad) {
+    if (this.stun > 0) return;
     this.dashUsed = true; this.jumping = false; this.tumble = false; this.launched = 0;
     if (pad.x) this.facing = pad.x;
     this.setBall(false); this.setHeight(this.P.ballHeight);
@@ -394,15 +415,16 @@ export class Player extends Body {
   bounce(power = this.P.poundBounce) {
     this.homing = 0; this.target = null; this.dashTime = 0; this.dashUsed = false; this.doubleUsed = false; this.pound = 0;
     if (this.grounded) return;
+    if (this.board) { this.vy = Math.max(this.vy * this.lift, 5) * this.lift; return; } // a ride hops on
     this.vy = power * this.lift; this.vx = clamp(this.vx, -9, 9);
     this.jumping = false;
     this.setBall(true);
   }
 
   onLand() {
-    const pounded = this.pound > 12; this.drift = 0;
+    const pounded = this.pound > 12; this.drift = 0; this.scramble = 0;
     this.pound = 0; this.dashTime = 0; this.homing = 0; this.jumping = false; this.tumble = false; this.launched = 0; this.wallSlide = 0; this.wallDir = 0;
-    if (this.trick > 6 && this.board) { this.bail(); return; }
+    // a board trick that ends on landing keeps the board
     this.trick = 0;
     this.ball = false;
     if (this.hasRoom(this.P.bodyHeight)) this.setHeight(this.P.bodyHeight);
@@ -487,9 +509,17 @@ export class Player extends Body {
     if (this.mode !== 'free' && this.mode !== 'grind') return;
     this.mode = 'free'; this.rail = null; this.grounded = true; this.leaveGround();
     this.vx = keepX ? this.vx : vx; this.vy = vy; this.lock = lock; this.launched = 40;
-    this.drift = 0; this.pound = 0; this.homing = 0; this.dashTime = 0; this.jumping = false; this.doubleUsed = false; this.dashUsed = false; this.tumble = false; this.charge = -1; this.buffer = 0; this.coyote = 0; this.trick = 0;
+    this.drift = 0; this.scramble = 0; this.pound = 0; this.homing = 0; this.dashTime = 0; this.jumping = false; this.doubleUsed = false; this.dashUsed = false; this.tumble = false; this.charge = -1; this.buffer = 0; this.coyote = 0; this.trick = 0;
     if (!this.board) this.setBall(false);
     if (vx && !keepX) this.facing = Math.sign(vx);
+  }
+
+  /** Thrown back by a guard: far, dizzy for a moment, and safe until he can move again. */
+  repel(dir) {
+    if (this.mode !== 'free') return;
+    this.stun = 26; this.lock = 26; this.invuln = Math.max(this.invuln, 60); this.homing = 0; this.target = null; this.dashTime = 0; this.pound = 0; this.slash = 0; this.spin = 0; this.charge = -1; this.jumping = false; this.buffer = 0;
+    this.grounded = true; this.leaveGround(); this.setBall(false);
+    this.vx = dir * 8; this.vy = 6.4 * this.lift; this.launched = 30; this.doubleUsed = false; this.dashUsed = false; this.w.shake(4);
   }
 
   boost(dir, power) {
@@ -501,17 +531,17 @@ export class Player extends Body {
   }
 
   /** steed: a strider, the running bird of the wilds. It runs like a board and flaps instead of doing tricks. */
-  mountBoard(steed = false) {
+  mountBoard(steed = false, sled = false) {
     if (this.board) return;
-    this.steed = steed; this.drift = 0; this.board = true; this.ball = false; this.charge = -1;
+    this.steed = steed; this.sled = sled; this.drift = 0; this.board = true; this.ball = false; this.charge = -1;
     if (this.hasRoom(this.P.bodyHeight)) this.setHeight(this.P.bodyHeight);
-    this.w.effect('ring', this.x, this.y + this.hr, { snd: steed ? 'squawk' : 'board' });
+    this.w.effect('ring', this.x, this.y + this.hr, { snd: steed ? 'squawk' : sled ? 'sled' : 'board' });
   }
 
   bail() {
     if (!this.board) return;
     this.board = false; this.trick = 0; this.spin = 0;
-    this.w.effect(this.steed ? 'steedlost' : 'boardlost', this.x, this.y + this.hr, { dir: this.facing }); this.steed = false;
+    this.w.effect(this.steed ? 'steedlost' : this.sled ? 'sledlost' : 'boardlost', this.x, this.y + this.hr, { dir: this.facing }); this.steed = this.sled = false;
   }
 
   hurt(fromX, opts = {}) {
@@ -524,7 +554,7 @@ export class Player extends Body {
     this.bail();
     this.mode = 'free'; this.rail = null; this.grounded = true; this.leaveGround(); this.setBall(false);
     this.mode = 'hurt'; this.vx = dir * this.P.hurtX; this.vy = this.P.hurtY * this.lift;
-    this.pound = this.homing = this.dashTime = this.slash = this.spin = 0; this.charge = -1; this.launched = 0; this.tumble = false; this.jumping = false; this.updraft = 0; this.drift = 0;
+    this.pound = this.homing = this.dashTime = this.slash = this.spin = this.stun = this.scramble = 0; this.charge = -1; this.launched = 0; this.tumble = false; this.jumping = false; this.updraft = 0; this.drift = 0;
     this.w.stats.hits++;
     this.w.shake(6); this.w.effect('hit', this.x, this.y, { snd: 'hurt' });
     return true;
@@ -578,12 +608,13 @@ export class Player extends Body {
   pickState(pad) {
     const sp = Math.abs(this.gsp), S = this.w.animData.speeds;
     if (this.mode === 'dead') return 'dead';
-    if (this.mode === 'hurt') return 'hurt';
+    if (this.mode === 'hurt' || (this.stun > 0 && !this.board)) return 'hurt';
     if (this.mode === 'win') return this.grounded && sp < 0.5 ? 'victory' : this.grounded ? 'skid' : 'fall';
     if (this.mode === 'fly') return 'glide';
     if (this.mode === 'held') return this.hang ? 'swing' : 'roll';
-    if (this.mode === 'grind') return this.steed ? 'ride' : this.board ? 'board_grind' : this.crouching ? 'grind_crouch' : 'grind';
+    if (this.mode === 'grind') return this.steed ? 'ride' : this.board && !this.sled ? 'board_grind' : this.crouching ? 'grind_crouch' : 'grind';
     if (this.steed) return 'ride';
+    if (this.sled) return !this.grounded ? (this.trick > 0 || this.spin > 0 ? 'tumble' : 'launch') : pad.held(BTN.DOWN) || Math.sin(this.angle) * this.facing > 0.4 ? 'grind_crouch' : 'grind';
     if (this.board) {
       if (this.spin > 0) return 'board_spin';
       if (!this.grounded) return this.trick > 0 ? 'board_flip' : 'board_jump';

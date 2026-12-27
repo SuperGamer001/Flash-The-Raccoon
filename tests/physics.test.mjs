@@ -115,3 +115,11 @@ test('fuzz: random terrain never swallows the body', () => {
   }
   assert.equal(stuck, 0);
 });
+
+test('the steep underside of a floating rock pushes the body aside: it never ends up inside', () => {
+  for (const vx of [4, 9, 14, 20]) for (const vy of [-9, -2, 5]) for (let y = 330; y < 640; y += 30) {
+    const col = new CollisionWorld(); col.add(buildSegments([[600, 300], [1200, 300], [900, 700]].map(([a, b]) => ({ x: a, y: b })), true)); // a wedge with its point down
+    const b = new Body(col, P); b.x = 200; b.y = y; b.vx = vx; b.vy = vy;
+    for (let i = 0; i < 160; i++) { b.vy = Math.min(b.vy + P.gravity, 24); b.moveAir(); assert.ok(!col.isInside(b.x, b.y, null), `inside at ${b.x}, ${b.y} from ${vx}, ${vy}, ${y}`); if (b.y > 1500 || b.grounded) break; }
+  }
+});

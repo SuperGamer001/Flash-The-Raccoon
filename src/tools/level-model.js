@@ -23,7 +23,7 @@ export const SHAPES = {
 };
 
 /** Things that belong on the ground, and how far above it their anchor sits. */
-const GROUND = { capsule: 0, checkpoint: 0, goal: 0, sign: 0, spring: 0, booster: 0, fan: 0, board: 0, board_end: 0, breakable: 0, laser: 0, spikes: 0, skitter: 20, urchin: 20, turret: 20, warden: 0, tempest: 0, lodestar: 0, lancer: 20, lightning: 0, geyser: 0, mud: 0, boar: 20, quillback: 20, toad: 20, shellback: 20, snapper: 20, mole: 20, tusker: 0, gravelmaw: 0 };
+const GROUND = { capsule: 0, checkpoint: 0, goal: 0, sign: 0, spring: 0, booster: 0, fan: 0, board: 0, board_end: 0, breakable: 0, laser: 0, spikes: 0, skitter: 20, urchin: 20, turret: 20, warden: 0, tempest: 0, lodestar: 0, lancer: 20, lightning: 0, geyser: 0, mud: 0, boar: 20, quillback: 20, toad: 20, shellback: 20, snapper: 20, mole: 20, tusker: 0, gravelmaw: 0, husk: 20, frostwing: 0, hollowheart: 0, ice: 0 };
 export function groundOffset(kind, o) {
   if (kind === 'loops') return 0;
   if (kind === 'start') return 32;
@@ -71,12 +71,14 @@ export function boundsOf(kind, o, inst) {
     case 'flip': return box(34, p('height') / 2, p('height') / 2);
     case 'mace': return box(40, 20, 20);
     case 'colorblock': return box(p('width'), 0, p('height'));
-    case 'laser': { const a = (p('angle') * Math.PI) / 180, l = p('length'); return around([[o.x, o.y], [o.x + Math.sin(a) * l, o.y - Math.cos(a) * l]], 10); }
+    case 'laser': if (o.type === 'crystal') return box(p('width'), p('length'), 4); { const a = (p('angle') * Math.PI) / 180, l = p('length'); return around([[o.x, o.y], [o.x + Math.sin(a) * l, o.y - Math.cos(a) * l]], 10); }
     case 'platform': case 'crumble': case 'phase': return box(p('width'), 3, 20);
     case 'meteor': case 'tide': return box(44, 22, 22);
     case 'gust': return box(p('width'), p('height') / 2, p('height') / 2);
     case 'lightning': return box(p('width'), 150, 0);
-    case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': return box(120, 120, 0);
+    case 'ice': return box(p('width'), 10, 14);
+    case 'icicle': return box(30, 4, 62);
+    case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': case 'frostwing': case 'hollowheart': return box(120, 120, 0);
   }
   if (inst) { const b = inst.box; return { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }; }
   const up = { strider: 84, nest: 34, mushroom: 46 }[o.type]; if (up || GROUND[roleOf(o.type)] === 0) return box(def.w + (up ? 14 : 0), up ?? def.h, 5); // stands on its anchor

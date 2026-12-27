@@ -19,16 +19,18 @@ By InterLinked Creations and Planet Kodiak Games.
 ## The game
 
 - Momentum physics: slopes, loops, wall runs, rolling and spin dashes all carry your speed.
-- Five long levels, each with four or five zones, more than one route and a boss.
+- Seven long levels, each with four or five zones, more than one route and a boss.
+- Fast stretches that are clear of surprises, and slower ones where the enemies wait.
 - Rails, hoverboards, sky cannons, jet streams, and a storm that chases you.
 - Gravity gates that turn the ceiling into the floor, dash rings, warp gates and color switches.
 - A way out of the city: vines, dandelion gliders, geysers, lakes to swim in or run across, running birds to ride, and beasts instead of robots.
+- Over the mountains and down the far side: a sled, ice, an avalanche, and the place the corruption comes from.
 - A campaign, and a Time Attack mode for beating your own best times.
-- Fifteen songs that bend out of shape as the corruption rises.
+- Eighteen songs that bend out of shape as the corruption rises.
 - A level editor, animation editor and sound editor built into the game.
 - Keyboard or gamepad, plus mouse and touch in the menus. Hints show the buttons of whatever you are using.
 
-The world starts out bright and gets a little more corrupted as you go. **City integrity**, at the top right of the screen, shows how much of the city is still healthy. Out on the ground it is called **land integrity**. Finishing a level wins some of it back.
+The world starts out bright and gets a little more corrupted as you go. **City integrity**, at the top right of the screen, shows how much of the city is still healthy. Out on the ground the integrity bar is hidden for now. Finishing a level wins some of it back.
 
 ### Level 1: Skyline Fall
 
@@ -63,8 +65,8 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 | | |
 |---|---|
-| ![Flash hanging from a dandelion below the last floating islands, with the sea far below](docs/screenshots/landfall-dandelion.png) | ![Flash swinging on a vine between tall trees](docs/screenshots/landfall-vines.png) |
-| ![Flash jumping over a forest pond with lily pads and a toad on a raft](docs/screenshots/landfall-pond.png) | ![Old Tusker, a giant boar with grass on its back, facing Flash in a meadow](docs/screenshots/landfall-tusker.png) |
+| ![Flash hanging from a dandelion below the last floating islands, with the land far below and a wasp ahead](docs/screenshots/landfall-dandelion.png) | ![Flash swinging on a vine over a forest pond](docs/screenshots/landfall-vines.png) |
+| ![Flash running across a forest pond, past a raft and a toad](docs/screenshots/landfall-pond.png) | ![Flash dashing at Old Tusker, a giant boar with grass on its back, in a meadow](docs/screenshots/landfall-tusker.png) |
 
 ### Level 5: Overland
 
@@ -72,8 +74,26 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 | | |
 |---|---|
-| ![Flash leaping over a lake while a pike jumps out of the water](docs/screenshots/overland-river.png) | ![Flash riding a strider downhill with a stampede of boars right behind](docs/screenshots/overland-stampede.png) |
-| ![A geyser lifting Flash up along a cliff](docs/screenshots/overland-geyser.png) | ![Gravelmaw, a giant stone worm, bursting out of the snow next to Flash](docs/screenshots/overland-gravelmaw.png) |
+| ![Flash swimming across a lake while a pike with a red outline waits under water](docs/screenshots/overland-river.png) | ![Flash riding a strider across the plain with a stampede of boars right behind](docs/screenshots/overland-stampede.png) |
+| ![A geyser lifting Flash up along a cliff, with a ram waiting at the top](docs/screenshots/overland-geyser.png) | ![Gravelmaw, a giant stone worm, bending down to bite while Flash dashes away](docs/screenshots/overland-gravelmaw.png) |
+
+### Level 6: Whiteout
+
+*Over the mountains.* The only way to the far side is up. Through the High Pass and the Blue Ice Caves, then down the Long Slide on a sled with an avalanche behind you, and up to the Roof of the World. Frostwing, the great owl of the summit, has caught the corruption. Beat it to set it free. Integrity falls from 78% to 70%, then recovers to 76%.
+
+| | |
+|---|---|
+| ![Flash in an ice cave, under an icicle that is about to fall](docs/screenshots/whiteout-cave.png) | ![Flash on a sled, racing downhill ahead of an avalanche](docs/screenshots/whiteout-avalanche.png) |
+| ![Flash above a geyser at the summit at dawn, with a snow owl ahead](docs/screenshots/whiteout-summit.png) | ![Frostwing, a giant white owl with purple eyes, swooping at Flash](docs/screenshots/whiteout-frostwing.png) |
+
+### Level 7: The Hollow
+
+*Where the corruption comes from.* Down the far side and below the clouds, the land is dead. Through the Ashen Woods, where some of the stumps bite, across the Crystal Barrens with a wall of corruption behind you, and down into the Hollow to break its heart. Integrity falls from 76% to 64%, then recovers to 80%. One splinter gets away.
+
+| | |
+|---|---|
+| ![Flash facing a husk, a tree stump with a face, in a gray forest](docs/screenshots/hollow-husk.png) | ![Flash on a strider, jumping ahead of a black wall with red eyes](docs/screenshots/hollow-barrens.png) |
+| ![Two blue crystals that open the orange gate in a purple cave](docs/screenshots/hollow-crystals.png) | ![The Hollow Heart, a crystal in a cracked shell, above crystals about to grow out of the ground](docs/screenshots/hollow-heart.png) |
 
 ### Game modes
 
@@ -81,10 +101,10 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 **Challenge Mode** has two entries so far:
 
-- **Time Attack:** pick any level you have unlocked and try to beat your best time. Every checkpoint shows how far ahead or behind your best run you are. The clock keeps running while Flash is knocked out.
+- **Time Attack:** pick any level you have unlocked and try to beat your best time. Every checkpoint shows how far ahead or behind your best run you are. The clock keeps running while Flash is knocked out. There is no corruption and there are no glitches here. Those belong to the campaign.
 - **Tag:** coming soon.
 
-![Time Attack level select: best times for the first two levels, none yet for the next two, and Overland still locked](docs/screenshots/time-attack.png)
+![Time Attack level select: best times for the first three levels, none yet for the next three, and The Hollow still locked](docs/screenshots/time-attack.png)
 
 ## Install guide
 
@@ -191,14 +211,14 @@ Reach the Sky Gate at the end of each level, or the stone arch once you are out 
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Run, look up, crouch | Arrows or WASD | Stick or d-pad |
-| Jump, then double jump | Space, Z or K | Bottom or right button (A or B, on PlayStation cross or circle) |
+| Jump, then double jump | Space, Z, K or Up | Bottom or right button (A or B, on PlayStation cross or circle) |
 | Staff attack; in the air, a dash that homes in on marked targets | X, J or left Shift | Left or top button (X or Y, on PlayStation square or triangle) |
 | Ground pound | Down + attack in the air | Same |
 | Roll | Down while running | Same |
 | Spin dash | Hold Down, tap Jump to charge, release Down | Same |
 | Wall slide and wall jump | Hold toward a wall, then Jump | Same |
 | Grind | Land on a rail; hold Down for more speed | Same |
-| Hoverboard | Attack to spin; Jump again in the air for a trick | Same |
+| Hoverboard and sled | Attack to spin; Jump again in the air for a trick | Same |
 | Cannon | Walk in; Jump or attack fires it early | Same |
 | Jet stream | Up and Down steer | Same |
 | Swim | Left and Right; Down dives, Jump leaps out | Same |
@@ -224,7 +244,10 @@ In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a fin
 ### Good to know
 
 - **Volts** are the lightning bolts you collect. A hit scatters them, and a hit with none knocks Flash out. Keep at least one.
-- **Capsules** hold ten volts, a shield that absorbs one hit, or overdrive: nine seconds of extra speed in which enemies and traps can't hurt you. Falling still counts. Attack a capsule to open it.
+- **Capsules** hold ten volts, a shield that absorbs one hit, or overdrive: nine seconds of extra speed in which enemies and traps can't hurt you. Falling still counts. Touch a capsule to open it. Some hang in the air, and you have to jump for those.
+- **A red outline** means that an enemy or a trap is close. **Red arrows** at the edge of the screen show where the next one is coming from.
+- **Shields** throw you back and stun you for a moment. Go over them, or hit from the other side.
+- **Hoverboards, striders and sleds** go straight through anything smaller than a boss once they are fast. If you miss a jump on one, the hollow below carries you back up.
 - **Rolling** picks up far more speed downhill than running does. Roll down a slope to reach the high routes.
 - **Loops** need speed. If you slide back down, take a longer run-up or use a spin dash.
 - **Lightning** always shows a warning beam first. Keep moving.
@@ -232,13 +255,15 @@ In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a fin
 - **Dash rings** throw you the way they point. Jump into one to reach a higher route.
 - **Warp gates** keep your speed, so go in fast.
 - **Color switches** make the blocks of one color solid and the other color open. Hit them with an attack.
-- **In the wild** some things look different: volts are lightning bugs, capsules are seed pods and checkpoints are campfires.
+- **In the wild** some things look different: capsules are seed pods and checkpoints are campfires.
 - **Water** is safe. Flash floats, and he never runs out of air. If you are fast enough, you run right across it.
 - **Vines** throw you furthest when you let go at the front of the swing. Swing back and forth first to build up speed.
 - **Mushrooms** bounce you. A ground pound onto one bounces you much higher.
 - **Mud** holds on to running feet. Roll through it or jump over it.
+- **Ice** has no grip. You keep your speed, but turning takes a while.
+- **Husks** look like tree stumps until you come close. Let them jump first, then hit them.
 - **Shellbacks** hide after one hit. Hit the shell again and it slides off, breaking beasts and cracked rock on its way.
-- **Ranks** go from D to S. They count your time, the volts you finish with, hits and knockouts. Good times to aim for are 3:50 in level 1, 4:30 in level 2, 5:40 in level 3, 5:20 in level 4 and 5:40 in level 5.
+- **Ranks** go from D to S. They count your time, the volts you finish with, hits and knockouts. Good times to aim for are 3:50 in level 1, 4:30 in level 2, 5:40 in level 3, 5:20 in level 4, 5:40 in level 5, 6:00 in level 6 and 6:20 in level 7.
 
 ## Make your own levels, animations and sounds
 
@@ -277,6 +302,15 @@ Pick something on the left and click to place it. Drag to move, Alt+drag to copy
 - **Upside-down routes** run between two gravity gates. Tick **Plated underside** on the terrain above, and **Hangs from a ceiling** on decorations that belong there.
 - **Hint signs** can name a button without knowing the player's device. Write `{JUMP}` and the sign says SPACE on a keyboard and A on an Xbox pad. The sign's settings list all the names.
 - **Checks** lists problems such as a missing goal or a floating enemy. Click one to go there.
+
+#### Fast and slow
+
+The levels switch between two kinds of stretches. Keep to this when you change one:
+
+- **Fast:** nothing that hurts stands in the way. Slopes, rails and long rides, and a miss costs time, not a life.
+- **Slow:** first something that stops Flash, such as a small wall, a climb or a checkpoint. Then the enemies, a few together.
+
+`node tools/pace.mjs level3` rides through a level and lists every enemy and trap that Flash meets at full speed. `npm test` fails if there is one in the campaign.
 
 Unsaved level edits survive a crash or a restart. Unsaved theme, animation and sound edits do not. Each save keeps the previous version in `captures/backup/`.
 
@@ -339,6 +373,7 @@ node tools/ftr.mjs map level2                        picture of a whole level
 node tools/ftr.mjs shot 12000                        screenshot from the real game at x = 12000
 node tools/ftr.mjs replay captures/<file>.json --trace=60
 node tools/ftr.mjs bot level1 --seeds=4              a bot plays the level and reports deaths and stalls
+node tools/pace.mjs level1                           lists enemies that stand in a fast stretch
 npm test
 ```
 
@@ -354,7 +389,8 @@ src/game/        the simulation. No drawing and no clock in here, so it also run
                  entities.js has the things from the city, wilds.js the ones from the ground
 src/core/        input, button names, the pixel font and small helpers
 src/render/      all drawing. Backgrounds, terrain, enemies and the studio logos are
-                 painted by code. The files starting with wild- draw the planet's ground
+                 painted by code. The files starting with wild- draw the planet's ground,
+                 the ones starting with peak- the mountains and what is behind them
 src/audio/       the synthesizer, and the player that follows the game
 src/tools/       F1 to F4
 tools/           command line, bot, and the scripts that generated the levels and the icon

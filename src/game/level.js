@@ -96,6 +96,9 @@ export function corruptionAt(level, x) {
   return clamp((b ? lerp(a.corruption, b.corruption, invLerp(a.x, b.x, x)) : a.corruption) - (level.relief ?? 0), 0, 1);
 }
 
+/** The same course on a day without corruption: no rifts in the sky, no rot in the ground, no warped music, and nothing to heal at the end. */
+export const withoutCorruption = (level) => ({ ...level, restore: 0, zones: level.zones.map((z) => ({ ...z, corruption: 0 })) });
+
 /** What a level does to the city: corruption on arrival, at its worst, and after Flash has won. */
 export function corruptionArc(level) {
   const c = level.zones.map((z) => z.corruption);

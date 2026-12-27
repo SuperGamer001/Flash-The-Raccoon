@@ -1,6 +1,7 @@
 // Sprites of what lives and grows on the planet's ground, and its scenery. DOM-free.
 // Beasts face right; the renderer flips them. sprites.js adds these to its own.
 
+import { peakSprites, PEAK_DECOR, paintPeakDecor } from './peak-sprites.js';
 import { PixelBuffer, mix } from '../core/pixels.js';
 import { Rng, hash2, noise2, TAU, clamp } from '../core/math.js';
 
@@ -149,7 +150,7 @@ export function wildSprites() {
   };
   S.gravelmaw = [0, 1].map((o) => make(114, 112, (b) => maw(b, o, false))); S.gravelmawFree = [make(114, 112, (b) => maw(b, 0, true))];
   S.gravelbody = [1, 0.86, 0.7, 0.52].map((k) => make(80, 80, (b) => { const r = 36 * k; b.ball(40, 40, r * 0.8, r, G).ring(40, 40, r * 0.55, r * 0.62, G[1]); for (const [a, q] of [[-2, 0.8], [-1.1, 0.86], [2, 0.76]]) b.ball(40 + Math.cos(a) * r * q * 0.8, 40 + Math.sin(a) * r * q, 7 * k, 6 * k, STONE); b.rect(38, 40 - r * 0.3, 4, r * 0.5, CORRUPT).outline(INK); }));
-  return S;
+  return Object.assign(S, peakSprites());
 }
 
 // ---------------------------------------------------------------- scenery
@@ -157,11 +158,12 @@ export function wildSprites() {
 export const WILD_DECOR = {
   oak: { label: 'Oak', w: 190, h: 210 }, pine: { label: 'Pine', w: 110, h: 220 }, sapling: { label: 'Young tree', w: 70, h: 96 }, bush: { label: 'Bush', w: 78, h: 44 }, fern: { label: 'Fern', w: 64, h: 40 }, blooms: { label: 'Wild flowers', w: 60, h: 34 },
   tallgrass: { label: 'Tall grass', w: 80, h: 46 }, reeds: { label: 'Reeds', w: 60, h: 78 }, stone: { label: 'Boulder', w: 74, h: 50 }, crag: { label: 'Crag', w: 130, h: 150 }, menhir: { label: 'Standing stone', w: 46, h: 104 }, stump: { label: 'Tree stump', w: 66, h: 44 },
-  fallenlog: { label: 'Fallen log', w: 140, h: 48 }, toadstools: { label: 'Toadstools', w: 52, h: 36 }, bones: { label: 'Old bones', w: 190, h: 100 }, hive: { label: 'Wasp nest', w: 50, h: 62 }, trunk: { label: 'Giant trunk', w: 130, h: 620 }, canopy: { label: 'Leaf canopy', w: 230, h: 100 }, creepers: { label: 'Hanging creepers', w: 80, h: 110 }, falls: { label: 'Waterfall', w: 96, h: 360 },
+  fallenlog: { label: 'Fallen log', w: 140, h: 48 }, toadstools: { label: 'Toadstools', w: 52, h: 36 }, bones: { label: 'Old bones', w: 190, h: 100 }, hive: { label: 'Wasp nest', w: 50, h: 62 }, trunk: { label: 'Giant trunk', w: 130, h: 620 }, canopy: { label: 'Leaf canopy', w: 230, h: 100 }, creepers: { label: 'Hanging creepers', w: 80, h: 110 }, falls: { label: 'Waterfall', w: 96, h: 360 }, ...PEAK_DECOR,
 };
 
 /** Paint one wild prop. Anchor is bottom centre, like the city's. Called by paintDecor. */
 export function paintWildDecor(b, type, th, r, v) {
+  if (type in PEAK_DECOR) return paintPeakDecor(b, type, th, r, v);
   const { w, h } = b, c = w / 2, base = h - 1, F = th.foliage, line = mix(F[0], '#0c0c18', 0.7), leaf = [mix(F[0], line, 0.35), F[0], F[1], F[2]], bark = [mix(th.trim[0], '#0c0c18', 0.35), th.trim[0], mix(th.trim[0], th.trim[1], 0.5), th.trim[1]], R = [mix(th.rock[0], '#0c0c18', 0.3), ...th.rock], snow = th.capStyle === 'snow', white = snow ? th.cap[2] : null, flowers = [th.accent, '#ffffff', th.glow, '#ff9ac0'];
   const crown = (x, y, q, k = 0.82) => { b.ellipse(x, y, q, q * k, (px, py, u, t) => { const n = noise2(px / 5, py / 4, 11 + v) * 0.55, l = 0.62 - u * 0.3 - t * 0.5 + (n - 0.27) * 0.9, d = Math.hypot(u, t); if (d > 0.86 && hash2(px >> 1, py >> 1, v) > 0.55) return undefined; if (white && t < -0.35 + n) return white; return leaf[clamp(Math.floor(l * 3.6), 0, 3)]; }); };
   const trunk = (x0, y0, w0, y1, w1, lean = 0) => { for (let y = y1; y <= y0; y++) { const t = (y - y1) / (y0 - y1), q = w1 + (w0 - w1) * t + Math.max(0, t - 0.85) * w0 * 2.4, x = x0 + lean * (1 - t); for (let k = -Math.round(q); k <= q; k++) { const u = k / q, n = noise2((x + k) / 3, y / 16, 12 + v); b.px(x + k, y, Math.abs(n - 0.5) < 0.06 ? bark[0] : u < -0.35 ? bark[3] : u > 0.4 ? bark[1] : bark[2]); } } };

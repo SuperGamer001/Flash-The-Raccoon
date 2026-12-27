@@ -262,7 +262,7 @@ class LevelEditor {
       case 'gust': box(p('width'), p('height') / 2, p('height') / 2); if (z > 0.15) label(+p('dir') > 0 ? 'Jet stream →' : '← Jet stream', X(e.x - p('width') / 2) + 6 * u, Y(e.y - p('height') / 2) + 4 * u, c); break;
       case 'lightning': box(p('width'), p('height'), 0); break;
       case 'ray': box(p('range') * 2, 9, 9); break;
-      case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': box(p('width') ?? 900, 330, 0); break;
+      case 'warden': case 'tempest': case 'lodestar': case 'tusker': case 'gravelmaw': case 'frostwing': case 'hollowheart': box(p('width') ?? 900, 330, 0); break;
       case 'volts': voltPositions(e).forEach(([x, y], i, all) => { if (i) line([all[i - 1], [x, y]], '#ffe23a66'); }); break;
       case 'gazer': box(p('range') * 2, 6, 6); break;
       case 'wraith': box(p('roam') * 2, 60, 60); break;
@@ -430,7 +430,7 @@ class LevelEditor {
     if (group === 'draw' || type === 'zone') { q.strokeStyle = '#9af4ff'; q.lineWidth = 2; q.beginPath(); (type === 'zone' ? [[42, 6], [42, 46], [42, 6], [66, 6], [60, 13], [66, 20], [42, 20]] : type === 'rails' ? [[10, 20], [30, 32], [54, 32], [74, 20]] : [[12, 34], [30, 14], [56, 20], [72, 40], [12, 34]]).forEach((p, i) => q[i ? 'lineTo' : 'moveTo'](...p)); q.stroke(); cache.set(item, c); return c; }
     const T = this.app.themes, wild = REGISTRY[type]?.def.wild || type in WILD_DECOR, L = normalizeLevel({ ...emptyLevel(), terrain: [], zones: [{ x: -1e5, theme: (wild && Object.keys(T).find((k) => isWild(T[k]) && T[k].weather !== 'snow')) || Object.keys(T)[0], corruption: 0 }], start: { x: 0, y: 5000 } }), { kind, o } = make(L, item, 0, 0, ''); if (o.type === 'volts') o.count = 3; L[kind].push(o);
     const b = boundsOf(kind, o), w = b.x1 - b.x0 + 10, hh = b.y1 - b.y0 + 10, s = Math.min(1.5, 84 / w, 52 / hh), v = { zoom: s, w: 84, h: 52, x: (b.x0 + b.x1) / 2 - 42 / s, y: (b.y0 + b.y1) / 2 - 26 / s };
-    this.r.setLevel(L); const world = new World(L, { physics: this.app.physics, animations: this.app.animations }); for (const e of world.entities) { pose(e); if (e.type === 'laser') e.live = true; }
+    this.r.setLevel(L); const world = new World(L, { physics: this.app.physics, animations: this.app.animations }); for (const e of world.entities) { pose(e); if (e.type === 'laser') e.live = true; if (e.type === 'crystal') e.ext = 1; }
     this.r.renderEditor(q, world, v, { backdrop: 0, ms: 1e9 });
     const mark = MARKS[roleOf(o.type)]; if (mark) { q.font = '26px "Segoe UI Symbol", sans-serif'; q.textAlign = 'center'; q.fillStyle = '#ffe23a'; q.fillText(mark, 42, 35); }
     c.box = { x0: v.x, y0: v.y }; c.scaleUsed = s;

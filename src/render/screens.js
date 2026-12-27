@@ -6,7 +6,7 @@ import { fill, words, menuButtons, toolKey, fullscreenKey, PADS } from '../core/
 import { toCanvas } from './renderer.js';
 import { paintChunk, preparePieces } from './terrain.js';
 import { clock, gapText } from '../game/save.js';
-import { isWild } from './theme-schema.js';
+import { isWild, SHOW_LAND_INTEGRITY } from './theme-schema.js';
 
 const SH = '#141030';
 let logo = null, deck = null, mixed = null;
@@ -131,7 +131,7 @@ export function drawTag(app, r) {
 }
 
 export function drawLevels(app, r) {
-  const n = app.campaign.length, pick = app.campaign[Math.min(app.menu, n - 1)].level, ctx = page(app, r, pick.zones[0].theme, 'TIME ATTACK'), gap = Math.min(84, Math.floor(236 / n)), tall = gap - 8, small = tall < 60;
+  const n = app.campaign.length, pick = app.campaign[Math.min(app.menu, n - 1)].level, ctx = page(app, r, pick.zones[0].theme, 'TIME ATTACK'), gap = Math.min(84, Math.floor((n > 5 ? 248 : 236) / n)), tall = gap - (n > 5 ? 4 : 8), small = tall < 60;
   app.campaign.forEach(({ file, level }, i) => {
     const on = i === app.menu, y = (small ? 54 : 58) + i * gap, best = app.settings.best[file], run = app.settings.times[file], beaten = app.beaten(i - 1), x = card(app, ctx, i, y, tall);
     if (small) { // more levels than tall cards have room for: the same facts in two lines
@@ -173,8 +173,10 @@ export function drawResults(app, r) {
   rows.forEach(([a, b], i) => { if (q > 14 + i * 9) { text(ctx, a, 170, 88 + i * 20, '#9af4ff', { shadow: SH }); text(ctx, String(b), 356, 88 + i * 20, '#ffffff', { align: 1, shadow: SH }); } });
   if (q > 90) { const j = Math.max(1, 14 - (q - 90)); text(ctx, 'RANK', 470, 90, '#ffe81a', { align: 0.5, scale: 2, shadow: SH }); text(ctx, s.rank, 470, 122, RANK[s.rank], { align: 0.5, scale: j > 4 ? 13 : 10, shadow: SH }); if (app.newBest) text(ctx, 'NEW BEST', 470, 202, '#8dffb0', { align: 0.5, shadow: SH }); }
   if (q > 78 && w.level.restore) { // what winning did for the place
-    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170; text(ctx, isWild(app.themes[z[z.length - 1].theme]) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
-    ctx.fillStyle = SH; ctx.fillRect(x, 252, 300, 10); ctx.fillStyle = '#22d3ee'; ctx.fillRect(x + 2, 254, 296 * (1 - c), 6); ctx.fillStyle = q % 30 < 20 ? '#8dffb0' : '#ffffff'; ctx.fillRect(x + 2 + 296 * (1 - c), 254, 296 * (c - Math.max(0, v)), 6); if (u === 1) text(ctx, 'THE CORRUPTION FADES A LITTLE', W / 2, 270, '#8dffb0', { align: 0.5, shadow: SH });
+    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170, wild = isWild(app.themes[z[z.length - 1].theme]);
+    if (!wild || SHOW_LAND_INTEGRITY) { text(ctx, wild ? 'LAND INTEGRITY' : 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
+    ctx.fillStyle = SH; ctx.fillRect(x, 252, 300, 10); ctx.fillStyle = '#22d3ee'; ctx.fillRect(x + 2, 254, 296 * (1 - c), 6); ctx.fillStyle = q % 30 < 20 ? '#8dffb0' : '#ffffff'; ctx.fillRect(x + 2 + 296 * (1 - c), 254, 296 * (c - Math.max(0, v)), 6); }
+    if (u === 1) text(ctx, 'THE CORRUPTION FADES A LITTLE', W / 2, 270, '#8dffb0', { align: 0.5, shadow: SH });
   }
   if (q >= 100) { buttons(app, ctx); if (app.opened) text(ctx, `${app.opened} IS UNLOCKED FOR TIME ATTACK`, W / 2, 288, '#ffe81a', { align: 0.5, shadow: SH }); else if (app.campaignIndex === app.campaign.length - 1) text(ctx, 'TO BE CONTINUED', W / 2, 288, '#b3add9', { align: 0.5, shadow: SH }); foot(ctx, app, '{OK}: SELECT'); }
 }

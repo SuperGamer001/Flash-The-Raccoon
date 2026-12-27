@@ -11,6 +11,7 @@ const STEP = 6;             // longest move between sensor checks, px
 const STEP_UP = 16;         // highest ledge the feet snap onto, px
 const GROUND_COS = 0.62;    // surfaces within ~52 deg of the current one are walkable
 const FLOOR_NY = -0.5;      // airborne: at least this upward-facing counts as a floor
+const OVERHANG_NY = 0.88;   // airborne and not rising: a slanted underside up to here holds a body off like a wall does
 
 export class Body {
   constructor(collision, P) {
@@ -182,12 +183,12 @@ export class Body {
   }
 
   airWalls() {
-    const low = Math.max(0, this.hr - STEP_UP + 1);
+    const low = Math.max(0, this.hr - STEP_UP + 1), most = this.vy < 0 ? 0.5 : OVERHANG_NY;
     for (const dir of this.vx >= 0 ? [1, -1] : [-1, 1]) {
       let best = null;
       for (const o of [0, low, -low]) {
         const h = this.col.raycast(this.x, this.y + o, dir, 0, this.wr, this, {
-          solidOnly: true, filter: (g) => g.ny > FLOOR_NY && g.ny < 0.5,
+          solidOnly: true, filter: (g) => g.ny > FLOOR_NY && (g.ny < 0.5 || (g.ny < most && !g.loop && !g.owner)),
         });
         if (h && (!best || h.t < best.t)) best = h;
       }
@@ -238,7 +239,14 @@ export class Body {
       if (!best || h.t < best.t) best = h;
     }
     if (!best) return false;
-    this.y += this.hr - best.t;
+    const s = best.seg, deep = this.hr - best.t, caught = s.ny < 0.8 && Math.abs(this.vx * s.tx + this.vy * s.ty) > this.P.slipSpeed * 1.6;
+    // the steep underside of a ledge: slide up along it instead of losing the jump
+    if (!caught && s.ny < 0.76 && !s.loop && !s.owner) {
+      this.x += (Math.sign(s.nx) * deep * s.ny) / Math.abs(s.nx);
+      if (this.vx * s.nx < 0) { this.impact = Math.abs(this.vx); this.vx = 0; this.wall = -Math.sign(s.nx); }
+      return false;
+    }
+    this.y += deep;
     this.hitCeiling = true;
     // curved ceilings (loops, half-pipes) can be caught and run along
     const along = this.vx * best.seg.tx + this.vy * best.seg.ty;

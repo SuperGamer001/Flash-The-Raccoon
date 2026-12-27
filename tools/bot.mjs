@@ -72,7 +72,7 @@ export class Bot {
       for (const e of w.entities) {
         const d = (e.x - p.x) * dir;
         const bolt = e.type === 'lightning', half = bolt ? e.hw : 0;
-        if ((e.type !== 'laser' && !bolt) || d < -4 - half || d > 90 + half + look * 9 || Math.abs(e.y - p.y) > 220 || p.board) continue;
+        if ((!is(e, 'laser') && !bolt) || d < -4 - half || d > 90 + half + look * 9 || Math.abs(e.y - p.y) > 220 || p.board) continue;
         const left = bolt ? e.next : this.laserGap(e, f);
         const v = Math.max(0, sp * dir), need = (Math.sqrt(v * v + 2 * 0.075 * (d + half + 34)) - v) / 0.075;
         if (left > need + 6) continue;
@@ -177,7 +177,7 @@ export class Bot {
     const p = w.player, b = w.boss, dx = b.x - p.x, d = Math.abs(dx), to = dx > 0 ? RIGHT : LEFT, away = dx > 0 ? LEFT : RIGHT;
     let m = 0;
     if (this.hold > 0) { this.hold--; m |= JUMP; }
-    const sweep = b.state === 'sweep' && b.t >= 40, wave = w.entities.find((e) => (e.type === 'wave' || e.type === 'shot' || e.type === 'roller') && Math.abs(e.x - p.x) < 80 && Math.abs(e.y - p.y) < 70);
+    const sweep = b.state === 'sweep' && b.t >= 40, wave = w.entities.find((e) => (e.type === 'wave' || e.type === 'shot' || e.type === 'roller' || (e.type === 'crystal' && (e.live || (e.warn && e.d.wait - e.t < 14)))) && Math.abs(e.x - p.x) < 80 && Math.abs(e.y - p.y) < 70);
     const bolt = w.entities.find((e) => e.type === 'lightning' && (e.warn > 0 || e.live) && Math.abs(e.x - p.x) < e.hw + 34);
     if (bolt && !sweep) return p.x > bolt.x ? RIGHT : LEFT;
     if (b.type === 'gravelmaw' && b.under) { // keep away from where it digs, and jump over what it sends

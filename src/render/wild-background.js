@@ -29,6 +29,12 @@ export function wildLayers(th, seed, { tower }) {
     add(woods(sub(), th, 2300, H + 170, 0.14, 86), 0.36, 0.3, -80);
     return layers;
   }
+  if (th.skyline === 'cavern') {
+    add(cavern(sub(), th, 1400, H + 170, 0.62, 0.55), 0.06, 0.1, -80);
+    add(cavern(sub(), th, 1900, H + 170, 0.34, 0.95), 0.15, 0.18, -80);
+    add(cavern(sub(), th, 2500, H + 170, 0.06, 1.6), 0.32, 0.28, -80);
+    return layers;
+  }
   // the bigger the mountains, the smaller and paler the city
   if (city > 0) add(skyCity(sub(), th, 1700, 250, lerp(0.16, 0.95, city), lerp(0.7, 0.3, city), tower), 0.02, 0.02, lerp(58, 18, city));
   add(clouds(sub(), th, 1500, 120, 8, 24, 0.42), 0.03, 0.02, lerp(210, 120, range), { drift: 0.05 });
@@ -95,6 +101,27 @@ function woods(rng, th, w, h, fade, thick) {
   // the roof of leaves, and undergrowth at the foot of it all
   for (let x = 0; x < w; x++) { const y1 = h * 0.12 + crown(x) * h * 0.2; for (let y = 0; y < y1 + 16; y++) { const n = noise2(x / (9 * k + 4), y / (7 * k + 3), 172) * 0.7 + noise2(x / 5, y / 4, 173) * 0.3, e = y1 - y; if (e < 16 && n * 26 > e + 14) continue; if (e < 0 && n < 0.62) continue; b.px(x, y, n > 0.68 ? leaf[2] : n > 0.5 ? leaf[1] : n > 0.32 ? leaf[0] : dark); } }
   for (let x = 0; x < w; x++) { const y0 = h * 0.8 + floor(x) * 34; for (let y = Math.round(y0); y < h; y++) { const d = y - y0, n = noise2(x / (8 * k + 4), y / (6 * k + 3), 174) * 0.75 + noise2(x / 4, y / 3, 175) * 0.25; if (d < 14 && n * 24 < 14 - d) continue; b.px(x, y, d > 60 + n * 50 ? dark : n > 0.66 ? leaf[2] : n > 0.46 ? leaf[1] : leaf[0]); } }
+  return b;
+}
+
+/** Roof and floor of a cave with an opening between them: dripstone, pillars, and crystals that glow. size: how close it is. */
+function cavern(rng, th, w, h, fade, size) {
+  const b = new PixelBuffer(w, h), [hi, lo] = haze(th.mid, th, fade), mid = mix(hi, lo, 0.5), dark = mix(lo, '#05060f', 0.45 * (1 - fade)), rim = mix(hi, haze([th.mid[2]], th, fade)[0], 0.5), shine = haze([th.glow, th.accent], th, fade * 0.7), form = (a, q) => ridge(rng.int(1, 999), w, [[430 * size + 90, 1], [150 * size + 30, 0.45], [34, 0.12]]), up = form(), low = form(), top = new Float32Array(w), bot = new Float32Array(w);
+  for (let x = 0; x < w; x++) { top[x] = h * (0.13 + up(x) * 0.17 * (0.6 + size * 0.4)); bot[x] = h * (0.93 - low(x) * 0.2); }
+  const spike = (edge, dir, x, l, q) => { const at = edge[Math.round(mod(x, w)) % w]; for (let u = -Math.ceil(q); u <= q; u++) { const i = mod(Math.round(x + u), w), v = at + dir * (l * (1 - Math.abs(u) / (q + 1)) ** 1.7 - 6); edge[i] = dir > 0 ? Math.max(edge[i], v) : Math.min(edge[i], v); } };
+  for (let x = rng.range(0, 40); x < w; x += rng.range(26, 110) * size + 14) { const l = rng.range(24, 150) * size * (rng.chance(0.25) ? 1.5 : 0.8); spike(top, 1, x, l, l * rng.range(0.1, 0.17) + 4); if (rng.chance(0.62)) { const k = l * rng.range(0.4, 0.8); spike(bot, -1, x + rng.range(-9, 9), k, k * 0.2 + 5); } }
+  for (let x = rng.range(200, 500); x < w - 200; x += rng.range(520, 900) * Math.max(0.7, size)) { const q = rng.range(16, 30) * size + 5; for (let u = -Math.ceil(q * 3); u <= q * 3; u++) { const i = mod(Math.round(x + u), w), k = Math.abs(u) / q, m = h * 0.55; if (k <= 1) { top[i] = m + 1; bot[i] = m; } else { const s = ((3 - k) / 2) ** 3 * h * 0.18; top[i] = Math.max(top[i], h * 0.3 + s * 0.6 - (k - 1) * 90); bot[i] = Math.min(bot[i], h * 0.8 - s * 0.5 + (k - 1) * 70); } } }
+  for (let x = 0; x < w; x++) {
+    const a = mod(x + 3, w), c = mod(x - 3, w), st = top[a] - top[c], sb = bot[c] - bot[a];
+    for (let y = 0; y < h; y++) {
+      const e = top[x] > bot[x] ? 30 : y < top[x] ? top[x] - y : y >= bot[x] ? y - bot[x] : -1; if (e < 0) continue; const slope = y < top[x] ? st : sb, n = noise2(x / (15 * size + 6), y / (24 * size + 8), 191) * 0.7 + noise2(x / 6, y / 7, 192) * 0.3;
+      b.px(x, y, e < 1.5 + size ? (slope >= 0 ? rim : mid) : e / (150 * size + 60) + (n - 0.5) * 0.8 > bayer(x, y) * 0.5 + 0.55 ? dark : slope > 4 && e < 40 * size + 12 ? (n > 0.35 ? hi : mid) : slope < -4 && e < 40 * size + 12 ? (n > 0.6 ? mid : lo) : n > 0.62 ? hi : n > 0.42 ? mid : lo);
+    }
+  }
+  for (let i = 0; i < w / 170; i++) { // crystals in the rock
+    const x = rng.range(30, w - 30), down = rng.chance(0.4), y = down ? top[Math.round(x)] - 4 : bot[Math.round(x)] + 5, col = shine[rng.chance(0.75) ? 0 : 1];
+    for (let j = 0; j < 4; j++) { const a = (j - 1.5) * 0.42 + rng.range(-0.1, 0.1), l = rng.range(12, 30) * size + 5, q = 2.4 * size + 1, tx = x + Math.sin(a) * l, ty = y + (down ? 1 : -1) * Math.cos(a) * l; b.poly([[x + j * 3 - q, y], [tx, ty], [x + j * 3 + q, y]], mix(col, lo, 0.35)).line(x + j * 3, y, tx, ty, mix(col, '#ffffff', 0.35 * (1 - fade)), size > 1 ? 2 : 1); }
+  }
   return b;
 }
 

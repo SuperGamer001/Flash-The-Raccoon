@@ -12,7 +12,7 @@ export const throwFor = (height) => Math.ceil(2 * Math.sqrt(2 * G * height)) / 2
 
 const SMALL = ['bush', 'fern', 'blooms', 'tallgrass', 'reeds', 'toadstools'], SLOPES = ['pine', 'sapling', 'fern', 'toadstools', 'stump'];
 /** What nothing may stand in front of or behind. */
-const READ = ['spikes', 'spring', 'booster', 'sign', 'checkpoint', 'capsule', 'goal', 'geyser', 'dandelion', 'board', 'board_end', 'breakable', 'boulder', 'snapper', 'mole'], WIDTH = { oak: 60, falls: 0, trunk: 0, canopy: 0 };
+const READ = ['spikes', 'spring', 'booster', 'sign', 'checkpoint', 'capsule', 'goal', 'geyser', 'dandelion', 'board', 'board_end', 'breakable', 'boulder', 'snapper', 'mole', 'laser', 'husk', 'toggle', 'colorblock'], WIDTH = { oak: 60, falls: 0, trunk: 0, canopy: 0 };
 
 export class WildCourse extends Course {
   /** From here on the ground is solid all the way down. */

@@ -3,7 +3,7 @@
 
 import { padKind, menuButtons } from './hints.js';
 
-export const BTN = { LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8, JUMP: 16, ACTION: 32 };
+export const BTN = { LEFT: 1, RIGHT: 2, UP: 4, DOWN: 8, JUMP: 16, ACTION: 32, OK: 64 }; // OK: Enter, a yes in menus only
 
 /** Per-frame view of a mask, with edge detection. */
 export class Pad {
@@ -37,7 +37,7 @@ const KEYMAP = {
   ArrowRight: BTN.RIGHT, KeyD: BTN.RIGHT,
   ArrowUp: BTN.UP, KeyW: BTN.UP,
   ArrowDown: BTN.DOWN, KeyS: BTN.DOWN,
-  Space: BTN.JUMP, KeyZ: BTN.JUMP, KeyK: BTN.JUMP, Enter: BTN.JUMP,
+  Space: BTN.JUMP, KeyZ: BTN.JUMP, KeyK: BTN.JUMP, Enter: BTN.OK,
   KeyX: BTN.ACTION, KeyJ: BTN.ACTION, ShiftLeft: BTN.ACTION,
 };
 
@@ -50,7 +50,7 @@ export class DeviceInput {
     this.latched = 0; // taps shorter than one frame still register
     this.enabled = true;
     this.device = 'keys'; // what the player touched last: 'keys', or the kind of pad
-    this.hush = 0; this.before = 0;
+    this.hush = 0; this.before = 0; this.upTap = 0; // Up jumps too: a press holds jump for a few frames
     target.addEventListener('keydown', (e) => {
       if (!isTyping(e)) this.device = 'keys';
       const b = KEYMAP[e.code];
@@ -60,6 +60,7 @@ export class DeviceInput {
       if (e.repeat && b & (BTN.JUMP | BTN.ACTION)) return; // still held from the menu, so it must not make Flash jump
       this.keys |= b;
       this.latched |= b;
+      if (b === BTN.UP && !e.repeat) this.upTap = 14;
     });
     target.addEventListener('keyup', (e) => {
       if (e.key === 'Meta') this.keys = 0; // a Mac sends no keyup for keys let go while Command is down
@@ -101,12 +102,14 @@ export class DeviceInput {
     if (!this.enabled) return 0;
     const { dirs, bits } = this.readPads(); let m = this.keys | this.latched | dirs;
     if (menu) { if (bits & (1 << menuButtons(this.device).ok)) m |= BTN.JUMP; } else { if (bits & 3) m |= BTN.JUMP; if (bits & 12) m |= BTN.ACTION; }
+    if (m & BTN.OK) { if (menu) m |= BTN.JUMP; m &= ~BTN.OK; } // Enter says yes in menus and does nothing in the game
+    if (menu) this.upTap = 0; else if (this.upTap > 0) { m |= BTN.JUMP; this.upTap--; }
     this.latched = 0;
     return m;
   }
 
   /** Forget what is held now. Pad buttons count again after they are let go. */
-  clear() { this.keys = 0; this.latched = 0; this.hush = FACE | START; }
+  clear() { this.keys = 0; this.latched = 0; this.upTap = 0; this.hush = FACE | START; }
 }
 
 export function isTyping(e) {

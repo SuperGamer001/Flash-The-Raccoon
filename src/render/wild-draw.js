@@ -5,6 +5,7 @@ import { text } from './text.js';
 import { css, mix, bayer } from '../core/pixels.js';
 import { isWild } from './theme-schema.js';
 import { clamp, lerp, mod, hash2, TAU } from '../core/math.js';
+import { drawPeak, drawSled } from './peak-draw.js';
 
 const INK = '#1a1018';
 const surface = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
@@ -19,7 +20,7 @@ const stars = (r, ctx, x, y, t, w = 14) => { for (let i = 0; i < 3; i++) { const
 export function drawWild(r, ctx, e, w, x, y, t, flash) {
   const S = r.S, cx = r.cx, cy = r.cy, jig = t % 4 < 2 ? 1 : -1;
   switch (e.type) {
-    case 'volt': case 'loosevolt': if (e.look === 'bolt' || (e.look !== 'bug' && !isWild(r.theme(e.x)))) return false; if (e.type === 'loosevolt') { if (e.life > 60 || e.life % 4 < 2) r.sprite(ctx, S.bug[(t >> 1) % 4], e.x, e.y); } else r.sprite(ctx, S.bug[(t + (e.x | 0) >> 1) % 4], e.x + Math.round(Math.sin(t * 0.041 + e.x) * 2), e.y + Math.round(Math.sin(t * 0.07 + e.x * 0.05) * 3)); return true;
+    case 'volt': case 'loosevolt': if (e.look !== 'bug') return false; /* bolts, as in the city, unless a volt is set to look like a bug */ if (e.type === 'loosevolt') { if (e.life > 60 || e.life % 4 < 2) r.sprite(ctx, S.bug[(t >> 1) % 4], e.x, e.y); } else r.sprite(ctx, S.bug[(t + (e.x | 0) >> 1) % 4], e.x + Math.round(Math.sin(t * 0.041 + e.x) * 2), e.y + Math.round(Math.sin(t * 0.07 + e.x * 0.05) * 3)); return true;
     case 'pod': r.sprite(ctx, S.pod[e.item][(t >> 4) % 2], x, y - 3 + Math.round(Math.sin(t * 0.05 + e.x))); return true;
     case 'campfire': r.sprite(ctx, S.campfire[e.on ? 1 + ((t >> 2) % 4) : 0], x, y + 7); if (e.on) for (let i = 0; i < 4; i++) { const k = mod(t + i * 17, 68); ctx.globalAlpha = 1 - k / 68; ctx.fillStyle = i % 2 ? '#ffb52e' : '#ffe98a'; ctx.fillRect(Math.round(x - cx + Math.sin(k * 0.1 + i * 2) * 9), Math.round(y - cy + 6 - k), 2, 2); } ctx.globalAlpha = 1; return true;
     case 'stonearch': drawArch(r, ctx, e, w, t); return true;
@@ -37,8 +38,8 @@ export function drawWild(r, ctx, e, w, x, y, t, flash) {
     case 'rockwall': { const th = r.theme(e.d.x), b = e.box; ctx.drawImage(cached(`rock${b.w}x${b.h}${th.label}`, b.w, b.h, (q) => paintRock(q, th, b.w, b.h, b.h, false)), Math.round(b.x - cx), Math.round(b.y - cy)); return true; }
     case 'thorns': drawThorns(r, ctx, e); return true;
     case 'mud': drawMud(r, ctx, e, t); return true;
-    case 'boulder': { const n = e.next, k = clamp((e.get('period') - n) / 40, 0, 1); ctx.globalAlpha = k; r.sprite(ctx, S.boulder[0], x + (n < 34 ? jig : 0), y); ctx.globalAlpha = 1; return true; }
-    case 'roller': { const img = S.boulder[0], k = e.r / 26; ctx.save(); ctx.translate(Math.round(x - cx), Math.round(y - cy)); ctx.scale(k, k); ctx.rotate(e.turn); ctx.drawImage(img, -30, -30); ctx.restore(); return true; }
+    case 'boulder': { const n = e.next, k = clamp((e.get('period') - n) / 40, 0, 1); ctx.globalAlpha = k; r.sprite(ctx, (e.get('look') === 'snow' ? S.snowball : S.boulder)[0], x + (n < 34 ? jig : 0), y); ctx.globalAlpha = 1; return true; }
+    case 'roller': { const img = (e.look === 'snow' ? S.snowball : S.boulder)[0], k = e.r / 26; ctx.save(); ctx.translate(Math.round(x - cx), Math.round(y - cy)); ctx.scale(k, k); ctx.rotate(e.turn); ctx.drawImage(img, -30, -30); ctx.restore(); return true; }
     case 'chestnuts': for (const q of e.rocks) if (q.warn > 0) { if (q.warn % 10 < 6) { ctx.fillStyle = '#5a7a1c'; ctx.fillRect(q.x - cx - 13, q.ey - cy - 3, 26, 3); text(ctx, '!', q.x - cx, q.ey - cy - 20, '#ffe23a', { align: 0.5, scale: 2, shadow: '#2a3a0c' }); } } else r.sprite(ctx, S.chestnut[0], q.x, q.y, { rot: q.y * 0.02 + q.s }); return true;
     case 'boar': { const run = e.state === 'charge', wind = e.state === 'wind'; stand(r, ctx, S.boar[(run ? t >> 1 : e.state === 'walk' ? t >> 3 : wind ? t >> 2 : 0) % 4], e, x + (wind ? jig : 0), y, 59, { flash: flash || (wind && t % 8 < 3) }); if (e.state === 'dazed') stars(r, ctx, x + e.dir * 22, y - 34, t); return true; }
     case 'quillback': stand(r, ctx, e.up ? S.quillbackUp[(t >> 3) % 2] : S.quillback[e.warn ? 0 : (t >> 3) % 4], e, x + (e.warn ? jig : 0), y, 49, { flash: flash || (e.warn && t % 10 < 3) }); return true;
@@ -46,16 +47,16 @@ export function drawWild(r, ctx, e, w, x, y, t, flash) {
     case 'wasp': r.sprite(ctx, S.wasp[(t >> 1) % 3], x + (e.state === 'aim' ? jig : 0), y, { flip: e.dir < 0, flash: flash || (e.state === 'aim' && t % 8 < 3), rot: e.state === 'sting' ? (Math.cos(e.a) < 0 ? e.a - Math.PI : e.a) : 0 }); return true;
     case 'shellback': if (e.state === 'walk') stand(r, ctx, S.shellback[(t >> 3) % 4], e, x, y, 46, { flash }); else stand(r, ctx, S.shell[0], e, x + (e.state === 'shell' && e.t > 210 ? jig : 0), y + (e.state === 'slide' ? (t >> 1) % 2 : 0), 33, { flash }); return true;
     case 'snapper': drawSnapper(r, ctx, e, x, y, t, flash); return true;
-    case 'pike': if (e.soon) for (let i = 0; i < 5; i++) { ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(e.d.x - cx + Math.sin(t * 0.4 + i * 1.9) * 16), Math.round(e.d.y - cy - 2 - hash2(t >> 2, i) * 7), 3, 2); } if (e.out) r.sprite(ctx, S.pike[(t >> 2) % 2], x, y, { flip: e.dir < 0, flash, rot: e.dir < 0 ? e.a - Math.PI : e.a }); return true;
+    case 'pike': if (e.soon) for (let i = 0; i < 5; i++) { ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(e.d.x - cx + Math.sin(t * 0.4 + i * 1.9) * 16), Math.round(e.d.y - cy - 2 - hash2(t >> 2, i) * 7), 3, 2); } r.sprite(ctx, S.pike[(t >> (e.out ? 2 : 3)) % 2], x, y, { flip: e.dir < 0, flash, rot: e.out ? (e.dir < 0 ? (e.a ?? 0) - Math.PI : e.a ?? 0) : Math.sin(t * 0.12) * 0.06 }); return true; // under water it swims in plain sight
     case 'mole': drawMole(r, ctx, e, x, y, t, flash); return true;
     case 'ram': { const low = e.state === 'tired', wind = e.state === 'wind'; stand(r, ctx, low ? S.ramLow[0] : S.ram[(t >> (e.state === 'thrust' ? 1 : 3)) % 4], e, x + (wind ? jig : 0), y, 63, { flash: flash || (wind && t % 8 < 3) }); if (low) stars(r, ctx, x + e.dir * 18, y - 32, t); return true; }
     case 'tusker': if (e.state !== 'sleep') drawTusker(r, ctx, e, x, y, t, flash); return true;
     case 'gravelmaw': if (e.state !== 'sleep') drawMaw(r, ctx, e, x, y, t, flash); return true;
-    case 'freed': if (e.kind === 'tusker') r.sprite(ctx, S.tuskerFree[(t >> (e.t > 60 ? 2 : 4)) % 4], x, y - 69, { flip: e.dir < 0 }); else clipped(ctx, e.floor - cy, () => { r.sprite(ctx, S.gravelbody[0], x, y + 40); r.sprite(ctx, S.gravelmawFree[0], x, y, { rot: -Math.PI / 2 + Math.sin(e.t * 0.09) * 0.4 }); }); return true;
-    case 'shot': if (e.kind === 'clod') { r.sprite(ctx, S.clod[0], x, y, { rot: t * 0.12 }); return true; } if (e.kind === 'quill') { r.sprite(ctx, S.quill[0], x, y, { rot: Math.atan2(e.vy, e.vx) }); return true; } return false;
-    case 'wave': if (e.kind !== 'earth') return false; for (let i = 0; i < 6; i++) { const h = 9 + ((t * 3 + i * 9) % 20), X = Math.round(x - cx - 18 + i * 6); ctx.fillStyle = INK; ctx.fillRect(X - 1, Math.round(y - cy + 11 - h), 8, h + 2); ctx.fillStyle = ['#7a5230', '#a8784a', '#5a3a22'][i % 3]; ctx.fillRect(X, Math.round(y - cy + 12 - h), 6, h); ctx.fillStyle = '#6cc03c'; ctx.fillRect(X, Math.round(y - cy + 12 - h), 6, 3); } return true;
+    case 'freed': if (drawPeak(r, ctx, e, w, x, y, t, flash)) return true; if (e.kind === 'tusker') r.sprite(ctx, S.tuskerFree[(t >> (e.t > 60 ? 2 : 4)) % 4], x, y - 69, { flip: e.dir < 0 }); else clipped(ctx, e.floor - cy, () => { r.sprite(ctx, S.gravelbody[0], x, y + 40); r.sprite(ctx, S.gravelmawFree[0], x, y, { rot: -Math.PI / 2 + Math.sin(e.t * 0.09) * 0.4 }); }); return true;
+    case 'shot': if (e.kind === 'clod') { r.sprite(ctx, S.clod[0], x, y, { rot: t * 0.12 }); return true; } if (e.kind === 'quill') { r.sprite(ctx, S.quill[0], x, y, { rot: Math.atan2(e.vy, e.vx) }); return true; } return drawPeak(r, ctx, e, w, x, y, t, flash);
+    case 'wave': if (e.kind !== 'earth') return drawPeak(r, ctx, e, w, x, y, t, flash); for (let i = 0; i < 6; i++) { const h = 9 + ((t * 3 + i * 9) % 20), X = Math.round(x - cx - 18 + i * 6); ctx.fillStyle = INK; ctx.fillRect(X - 1, Math.round(y - cy + 11 - h), 8, h + 2); ctx.fillStyle = ['#7a5230', '#a8784a', '#5a3a22'][i % 3]; ctx.fillRect(X, Math.round(y - cy + 12 - h), 6, h); ctx.fillStyle = '#6cc03c'; ctx.fillRect(X, Math.round(y - cy + 12 - h), 6, 3); } return true;
   }
-  return false;
+  return drawPeak(r, ctx, e, w, x, y, t, flash);
 }
 
 const clipped = (ctx, floor, fn) => { ctx.save(); ctx.beginPath(); ctx.rect(-4000, -4000, 9000, 4000 + floor); ctx.clip(); fn(); ctx.restore(); };
@@ -134,14 +135,16 @@ function paintRock(q, th, w, h, size, shelf) {
   if (shelf) for (let x = 1; x < w - 1; x++) { q.fillStyle = cap[2]; q.fillRect(x, 1, 1, 2); q.fillStyle = cap[1]; q.fillRect(x, 3, 1, hash2(x >> 1, 6) * 4); }
 }
 
+/** Briars. They have to be seen at full speed on any ground: a dark outline, pale thorns with red tips, and a red foot like the spikes in the city. */
 function drawThorns(r, ctx, e) {
   const w = e.get('width'), s = e.get('side'); ctx.save(); ctx.translate(Math.round(e.x - r.cx), Math.round(e.y - r.cy)); ctx.rotate({ up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[s]);
-  ctx.drawImage(cached('thorns' + w, w + 12, 32, (q) => {
-    const arcs = []; for (let i = 0; i < w / 13; i++) arcs.push([6 + hash2(i, 1) * w * 0.12 + i * 13, 9 + hash2(i, 2) * 9, 12 + hash2(i, 3) * 11]);
-    for (const [lw, col] of [[6, INK], [4, '#5a3a4a'], [1.4, '#a87488']]) { q.strokeStyle = col; q.lineWidth = lw; for (const [x, h, l] of arcs) { q.beginPath(); q.moveTo(x - l * 0.3, 32); q.quadraticCurveTo(x + l * 0.5, 32 - h * 2.2, x + l * 1.3, 33); q.stroke(); } }
-    for (const [i, [x, h, l]] of arcs.entries()) for (let k = 0; k < 4; k++) { const u = 0.15 + k * 0.24, X = (1 - u) ** 2 * (x - l * 0.3) + 2 * u * (1 - u) * (x + l * 0.5) + u * u * (x + l * 1.3), Y = (1 - u) ** 2 * 32 + 2 * u * (1 - u) * (32 - h * 2.2) + u * u * 33, d = (k + i) % 3 - 1; for (const [m, c] of [[1, INK], [0, k % 2 ? '#fff0e0' : '#ffb0a0']]) { q.fillStyle = c; q.beginPath(); q.moveTo(X - 3 - m, Y + 1 + m); q.lineTo(X + d * 5, Y - 10 - m); q.lineTo(X + 3 + m, Y + 1 + m); q.fill(); } }
-    for (let i = 0; i < w / 22; i++) { q.fillStyle = i % 3 ? '#3c7a38' : '#e2483c'; q.fillRect(8 + hash2(i, 5) * w, 19 + hash2(i, 6) * 10, 4, 3); }
-  }), Math.round(-w / 2 - 6), -31); ctx.restore();
+  ctx.drawImage(cached('thorns' + w, w + 12, 40, (q) => {
+    const n = Math.max(1, Math.round(w / 16)), step = w / n, spikes = []; for (let i = 0; i < n; i++) spikes.push([6 + (i + 0.5) * step, 22 + Math.round(hash2(i, 1) * 9), Math.round((hash2(i, 2) - 0.5) * 7)]);
+    const stems = []; for (let i = 0; i < w / 26; i++) stems.push([6 + i * 26, 10 + hash2(i, 3) * 6]);
+    for (const [lw, col] of [[8, '#12040c'], [5, '#8a1f3a'], [2, '#e0566a']]) { q.strokeStyle = col; q.lineWidth = lw; for (const [x, h] of stems) { q.beginPath(); q.moveTo(Math.max(5, x - 8), 38); q.quadraticCurveTo(x + 13, 38 - h * 2, Math.min(w + 7, x + 34), 38); q.stroke(); } }
+    for (const [x, h, lean] of spikes) for (let y = 0; y < h; y++) { const u = y / h, half = 0.6 + u * 6, X = x + lean * (1 - u), Y = 39 - h + y; q.fillStyle = '#12040c'; q.fillRect(Math.round(X - half - 1.5), Y, Math.round(half * 2 + 3), 1); q.fillStyle = y < h * 0.32 ? '#ff3048' : '#fff2dc'; q.fillRect(Math.round(X - half), Y, Math.max(1, Math.round(half)), 1); q.fillStyle = y < h * 0.32 ? '#c01030' : '#d8a888'; q.fillRect(Math.round(X), Y, Math.max(1, Math.round(half)), 1); }
+    q.fillStyle = '#12040c'; q.fillRect(4, 36, w + 4, 4); q.fillStyle = '#ff3048'; q.fillRect(6, 37, w, 3);
+  }), Math.round(-w / 2 - 6), -38); ctx.restore();
 }
 
 function drawMud(r, ctx, e, t) {
@@ -217,6 +220,7 @@ export function drawStampede(r, ctx, e) {
 /** What Flash rides or holds on to. `under` is drawn before him, the rest after. Returns how to draw him, if differently. */
 export function drawMount(r, ctx, p, w, x, y, left) {
   const S = r.S; if (p.drift > 0) { r.sprite(ctx, S.glider[(w.frame >> 4) % 2], x + r.cx + p.facing * 3, y + r.cy - 80, { rot: clamp(p.vx * 0.03, -0.25, 0.25) }); return null; }
+  if (p.sled) return drawSled(r, ctx, p, x, y, left);
   if (!p.steed) return null;
   const a = p.visAngle, n = [Math.sin(a), -Math.cos(a)], gx = x - n[0] * p.hr, gy = y - n[1] * p.hr, run = p.mode === 'grind' || !p.grounded ? 1 : Math.floor(mod((p.x * p.facing) / 30, 6)), idle = p.grounded && Math.abs(p.gsp) < 0.4;
   r.sprite(ctx, idle ? S.striderIdle[0] : S.strider[run], gx + n[0] * 48 + r.cx, gy + n[1] * 48 + r.cy, { flip: left, rot: a }); return [gx + n[0] * 82, gy + n[1] * 82];

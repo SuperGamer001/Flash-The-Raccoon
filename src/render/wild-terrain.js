@@ -99,8 +99,13 @@ export function wildBridge(buf, p, P, X0, Y0, size) {
 /** Marks the walls that touch a neighbour, so that no line shows where two pieces of ground meet. */
 export function markSeams(pieces) {
   const inside = (pts, x, y) => { let on = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x)) on = !on; } return on; }, solid = pieces.filter((p) => p.kind === 'solid' && !p.t.ghost);
-  for (const p of solid) for (const s of p.segs) {
-    if (s.cap || s.len < 1) continue; const reach = (u) => { const x = s.x1 + s.tx * s.len * u + s.nx * 3, y = s.y1 + s.ty * s.len * u + s.ny * 3; return solid.some((q) => q !== p && x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && inside(q.pts, x, y)); };
-    if (reach(0.5) || (s.len > 60 && reach(0.12) && reach(0.88))) s.seam = true;
-  }
+  for (const p of solid) p.segs = p.segs.flatMap((s) => {
+    if (s.cap || s.len < 1) return [s]; const reach = (u) => { const x = s.x1 + s.tx * s.len * u + s.nx * 3, y = s.y1 + s.ty * s.len * u + s.ny * 3; return solid.some((q) => q !== p && x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && inside(q.pts, x, y)); };
+    if (reach(0.5) || (s.len > 60 && reach(0.12) && reach(0.88))) { s.seam = true; return [s]; }
+    if (s.len < 60) return [s];
+    // a neighbour that covers a part of it: only that part is a seam
+    const n = Math.ceil(s.len / 12), on = Array.from({ length: n }, (_, i) => reach((i + 0.5) / n)); if (!on.includes(true)) return [s];
+    const out = []; for (let i = 0, j; i < n; i = j) { for (j = i; j < n && on[j] === on[i]; j++); const a = (s.len * i) / n, b = (s.len * j) / n; out.push({ ...s, x1: s.x1 + s.tx * a, y1: s.y1 + s.ty * a, x2: s.x1 + s.tx * b, y2: s.y1 + s.ty * b, len: b - a, along: s.along + a, seam: on[i] }); }
+    return out;
+  });
 }

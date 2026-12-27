@@ -7,7 +7,7 @@ import { RATE } from './synth.js';
 const FX = {
   jump: 'jump', land: 'land', volt: 'volt', pop: 'pop', shieldbreak: 'shieldbreak', spring: 'spring', explode: 'explode', bigexplode: 'bigexplode', zap: 'zap', aim: 'aim', quake: 'quake',
   crumble: 'crumble', smash: 'smash', rock: 'rock', checkpoint: 'checkpoint', charge: 'charge', slash: 'slash', strike: 'strike', blast: 'cannon', bump: 'bumper', clang: 'clang', heal: 'heal', boardlost: 'boardlost', hoop: 'hoop', flip: 'flip', warp: 'warp', toggle: 'toggle',
-  hoof: 'hoof', flap: 'flap', steedlost: 'squawk',
+  hoof: 'hoof', flap: 'flap', steedlost: 'squawk', sledlost: 'boardlost',
 };
 const LADDER = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]; // volts picked up in a row climb a scale
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -116,11 +116,12 @@ export class Audio {
     if (!this.ctx) return;
     const p = w.player, sp = Math.hypot(p.x - p.px, p.y - p.py), alive = p.mode !== 'dead' && p.mode !== 'held', c = w.corruption, t = this.ctx.currentTime, tide = w.entities.find((e) => e.type === 'tide' && e.active && !e.over);
     this.song(Audio.songFor(w), w.boss || w.finished ? 0.35 : 1.4);
-    const rate = p.overdrive > 0 && !w.finished ? 1.09 : 1; if (rate !== this.rate) { this.rate = rate; this.now?.src.playbackRate.setTargetAtTime(rate, t, 0.25); }
     if (Math.abs(c - (this.c ?? -1)) > 0.004) { this.c = c; this.tone.frequency.setTargetAtTime(20000 * (1 - c) ** 1.5, t, 0.3); this.wowDepth.gain.setTargetAtTime(c * 38, t, 0.3); }
     this.loop('grind', p.mode === 'grind' ? 0.45 + Math.abs(p.gsp) / 40 : 0, 0.75 + Math.abs(p.gsp) / 34);
     this.loop('wind', alive ? clamp((sp - 8) / 16, 0, 1.2) : 0, 0.7 + sp / 30);
-    this.loop('board', p.board && !p.steed ? 0.8 : 0, 0.8 + sp / 28);
+    this.loop('sled', p.sled ? (p.grounded ? clamp(sp / 14, 0.25, 1.1) : 0.12) : 0, 0.7 + sp / 34);
+    this.loop('board', p.board && !p.steed && !p.sled ? 0.8 : 0, 0.8 + sp / 28);
+    this.loop('overdrive', alive && p.overdrive > 0 && !w.finished ? Math.min(1, p.overdrive / 60) : 0); // the music keeps its pitch: a shimmer on top of it is enough
     this.loop('updraft', p.updraft > 0 ? 1 : 0, 0.9 + sp / 40);
     this.loop('tide', tide ? clamp(1.3 - (p.x - tide.wall) / 900, 0.15, 1.2) : 0);
     this.loop('rain', rain);

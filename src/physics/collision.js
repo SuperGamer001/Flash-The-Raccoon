@@ -81,8 +81,8 @@ export class CollisionWorld {
 
   /** True if the point is inside solid ground: the first face above it is a back face. */
   isInside(x, y, body) {
-    const h = this.raycast(x, y, 0, -1, 6000, body, INSIDE_OPTS);
-    return !!h && -h.seg.ny > 0;
+    const roof = (at) => { const h = this.raycast(at, y, 0, -1, 6000, body, INSIDE_OPTS); return !!h && -h.seg.ny > 0; };
+    return roof(x) && roof(x + 0.37); // a ray that passes a corner exactly can meet the wrong side of it, so ask twice
   }
 
   /** Straight-down probe used for spawning and by the editor and the bot. */

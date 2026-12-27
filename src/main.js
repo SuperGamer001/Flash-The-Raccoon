@@ -3,7 +3,7 @@
 import { World } from './game/world.js';
 import { Renderer } from './render/renderer.js';
 import { DeviceInput, Pad, BTN, encodeInputs, decodeInputs, isTyping } from './core/input.js';
-import { zoneIndexAt, normalizeLevel } from './game/level.js';
+import { zoneIndexAt, normalizeLevel, withoutCorruption } from './game/level.js';
 import { toolNumber } from './core/hints.js';
 import { VIEW_W, VIEW_H } from './game/camera.js';
 import { UI_W, UI_H } from './render/text.js';
@@ -14,6 +14,7 @@ import { Audio } from './audio/audio.js';
 import { DevPanel } from './tools/dev-panel.js';
 
 const $ = (id) => document.getElementById(id);
+const GLITCH_FREE = new Set(['attack']); // modes that are played without any corruption; the campaign and special challenges have it
 const json = async (p) => { const r = await fetch(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
 const image = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('cannot load ' + src)); i.src = src; });
 const STEP = 1000 / 60;
@@ -74,7 +75,7 @@ class App {
   }
   begin() {
     const { level, start, seed } = this.session, attack = this.mode === 'attack';
-    this.world = new World(level, { physics: this.physics, animations: this.animations, start, seed, realTime: attack }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
+    this.world = new World(GLITCH_FREE.has(this.mode) ? withoutCorruption(level) : level, { physics: this.physics, animations: this.animations, start, seed, realTime: attack }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
     this.renderer.setLevel(this.world.level); this.renderer.warm();
     for (const s of new Set([...Audio.songsIn(this.world.level), ...this.world.entities.map((e) => e.song).filter(Boolean)])) this.audio.prepare(s);
     this.inputs = []; this.devLog = []; this.tuned = false; this.slowed = false;

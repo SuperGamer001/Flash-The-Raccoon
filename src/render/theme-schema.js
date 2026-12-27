@@ -1,16 +1,18 @@
 // What a theme is made of. The Level Editor builds its colour form from this and
 // the CLI checks theme files against it.
 
-/** Backdrops of the planet's ground: from above, between trees, and open country with the mountains behind it. */
-export const WILD_SKYLINES = ['valley', 'forest', 'peaks'];
+/** Backdrops of the planet's ground: from above, between trees, open country with the mountains behind it, and inside a cave. */
+export const WILD_SKYLINES = ['valley', 'forest', 'peaks', 'cavern'];
 /** Is this a place on the ground, away from the city? */
 export const isWild = (th) => WILD_SKYLINES.includes(th?.skyline);
+/** The LAND INTEGRITY bar, on the HUD and on the results screen. Put away for now: true brings it back. */
+export const SHOW_LAND_INTEGRITY = false;
 
 export const THEME_SCHEMA = [
   ['Sky', [
     ['sky', 'Sky', ['Top', 'Upper', 'Lower', 'Horizon']], ['cloud', 'Clouds', ['Light', 'Middle', 'Shade']],
     ['sun', 'Sun', { options: ['sun', 'moon', 'flare', 'planet', 'eye', 'none'] }], ['sunColor', 'Sun colour', 'color'], ['sunX', 'Sun X', { min: 0, max: 640 }], ['sunY', 'Sun Y', { min: 0, max: 360 }],
-    ['weather', 'Weather', { options: ['none', 'petals', 'fireflies', 'rain', 'leaves', 'pollen', 'snow'], optional: true }],
+    ['weather', 'Weather', { options: ['none', 'petals', 'fireflies', 'rain', 'leaves', 'pollen', 'snow', 'ash'], optional: true }],
   ]],
   ['Backdrop', [
     ['skyline', 'Skyline', { options: ['spires', 'blocks', 'domes', 'turbines', 'shards', ...WILD_SKYLINES] }], ['far', 'Far away', ['Lit side', 'Dark side', 'Windows or snow']], ['mid', 'Nearer', ['Lit side', 'Dark side', 'Windows or treetops']], ['rock', 'Rock', ['Shade', 'Middle', 'Light']],

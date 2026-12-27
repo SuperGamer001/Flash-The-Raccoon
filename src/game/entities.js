@@ -35,6 +35,8 @@ export class Entity {
   get(k) { return prop(this.d, k); }
   get box() { return { x: this.x - this.hw, y: this.y - this.hh, w: this.hw * 2, h: this.hh * 2 }; }
   touches(p) { return rectsOverlap(this.box, p.box); }
+  /** Touch, also when Flash went through this spot since the last frame, so a fast run cannot skip a pickup. */
+  caught(p) { const b = p.box, dx = Math.abs(p.x - p.px); return rectsOverlap(this.box, { x: b.x - dx, y: b.y, w: b.w + dx, h: b.h }); }
   /** Did Flash come within r of the centre this frame? Looks along his whole step, so speed cannot carry him past. */
   passed(p, r) { const dx = p.x - p.px, dy = p.y - p.py, l = dx * dx + dy * dy, u = l ? clamp(((this.x - p.px) * dx + (this.y - p.py) * dy) / l, 0, 1) : 0; return Math.hypot(p.px + dx * u - this.x, p.py + dy * u - this.y) < r; }
   update() {}
@@ -69,12 +71,12 @@ export function voltPositions(d) {
 }
 
 class Volt extends Entity {
-  constructor(w, d) { super(w, d); this.type = 'volt'; this.look = d.look ?? 'auto'; this.hw = this.hh = 11; }
+  constructor(w, d) { super(w, d); this.type = 'volt'; this.look = d.look ?? 'auto'; this.hw = this.hh = 14; }
   update(p) {
     this.t++;
     const dx = p.x - this.x, dy = p.y - this.y;
     if (p.overdrive > 0 || p.shield) { const d = Math.hypot(dx, dy); if (d < 110 && d > 1) { this.x += (dx / d) * 9; this.y += (dy / d) * 9; } }
-    if (Math.abs(dx) < 60 && Math.abs(dy) < 70 && p.mode !== 'dead' && this.touches(p)) this.collect(p);
+    if (Math.abs(dx) < 60 && Math.abs(dy) < 70 && p.mode !== 'dead' && this.caught(p)) this.collect(p);
   }
   collect(p) { p.volts++; this.w.score(10); this.w.effect('volt', this.x, this.y); this.remove(); }
 }
@@ -99,9 +101,10 @@ define('capsule', {
   props: { item: pick('Contents', 'volts', ['volts', 'shield', 'overdrive']) },
 }, class extends Entity {
   constructor(w, d) { super(w, d); this.hw = 17; this.hh = 19; this.y -= 19; this.homing = true; this.item = this.get('item'); }
+  /** Opens on touch, whatever Flash is doing. One that hangs in the air can be missed. */
   update(p) {
     this.t++;
-    if (this.touches(p) && p.canAct && p.attacking || this.w.slashHits(this)) this.pop(p);
+    if (p.canAct && this.caught(p) || this.w.slashHits(this)) this.pop(p);
   }
   pop(p) {
     if (this.dead) return;
@@ -109,7 +112,7 @@ define('capsule', {
     if (this.item === 'volts') { p.volts += 10; this.w.score(100, this.x, this.y, '+10 VOLTS'); }
     if (this.item === 'shield') { p.shield = true; this.w.sound('shield', this.x, this.y); this.w.score(100, this.x, this.y, 'SHIELD'); }
     if (this.item === 'overdrive') { p.overdrive = 540; this.w.sound('overdrive', this.x, this.y); this.w.score(100, this.x, this.y, 'OVERDRIVE'); }
-    if (!p.grounded) p.bounce();
+    if (!p.grounded && p.mode === 'free' && p.attacking && !p.board && (p.homing > 0 || p.vy * p.grav > 0)) p.bounce(); // a hit from above still gives a hop
   }
 });
 
@@ -206,7 +209,9 @@ define('fan', {
 });
 
 define('board', { label: 'Hoverboard', group: 'Movement', w: 60, h: 20 }, class extends Entity {
-  constructor(w, d) { super(w, d); this.hw = 26; this.hh = 22; this.y -= 22; this.cool = 0; }
+  constructor(w, d) { super(w, d); this.hw = 26; this.hh = 22; this.y -= 22; this.cool = 0; this.reach = 130; }
+  /** Reaches up, so a jump that comes down a little late still gets on. */
+  get box() { return { x: this.x - this.hw, y: this.y - this.reach, w: this.hw * 2, h: this.reach + this.hh }; }
   update(p) { this.t++; if (this.cool > 0) this.cool--; if (this.cool === 0 && p.mode === 'free' && !p.board && this.touches(p)) { p.mountBoard(); this.cool = 180; this.w.score(0, this.x, this.y - 40, 'HOVERBOARD'); } }
 });
 
@@ -454,6 +459,7 @@ define('breakable', {
 // ---------------------------------------------------------------- hazards
 
 export class Hazard extends Entity {
+  get danger() { return true; } // red outline and warning arrows
   hit(p, opts) { return p.hurt(this.x, opts); }
 }
 
@@ -525,7 +531,7 @@ define('meteor', {
     for (const r of this.rocks) {
       if (r.warn > 0) { r.warn--; continue; }
       r.py = r.y; r.vy = Math.min(r.vy + 0.28, 11); r.y += r.vy;
-      if (Math.abs(p.x - r.x) < 26 && Math.abs(p.y - r.y) < 36) { if (p.attacking) { r.gone = true; this.w.score(20); } else p.hurt(r.x); }
+      if (Math.abs(p.x - r.x) < 26 && Math.abs(p.y - r.y) < 36) { if (p.attacking || p.plowing) { r.gone = true; this.w.score(20); } else p.hurt(r.x); }
       if (r.y > r.ey - 10) { r.gone = true; if (Math.abs(p.x - r.x) < 500) this.w.shake(3); }
       if (r.gone) this.w.effect('rock', r.x, r.y);
     }
@@ -566,7 +572,7 @@ class Strike extends Hazard {
 
 define('tide', {
   label: 'Chase wall', group: 'Hazards', w: 40, h: 300,
-  props: { length: num('Chase length', 5000, 500, 20000, 100), speed: num('Speed', 7, 2, 14, 0.25), lead: num('Head start', 560, 200, 1200, 20), look: pick('Looks like', 'null', ['null', 'storm', 'stampede']) },
+  props: { length: num('Chase length', 5000, 500, 20000, 100), speed: num('Speed', 7, 2, 14, 0.25), lead: num('Head start', 560, 200, 1200, 20), near: num('How close it follows a ride', 620, 150, 1200, 10), look: pick('Looks like', 'null', ['null', 'storm', 'stampede', 'avalanche']) },
 }, class extends Hazard {
   constructor(w, d) { super(w, d); this.always = true; this.active = false; this.wall = d.x - this.get('lead'); this.vx = 0; }
   update(p) {
@@ -578,8 +584,8 @@ define('tide', {
     // off when close, and holds back in loops, where you have to double back.
     this.reach = Math.max(this.reach ?? p.x, p.x);
     const gap = this.reach - this.wall, looping = p.grounded && Math.abs(p.angle) > 1;
-    const base = this.get('speed');
-    const want = looping ? (p.x - this.wall < 320 ? 0 : 3) : gap > 620 ? Math.min(20, base + (gap - 620) * 0.05) : base * (gap < 240 ? 0.55 : gap < 400 ? 0.85 : 1);
+    const base = this.get('speed'), near = p.board ? this.get('near') : 620, lost = !p.board && this.get('near') < 620 && gap < 400; // a ride that is just lost gets a moment to run
+    const want = looping ? (p.x - this.wall < 320 ? 0 : 3) : gap > near ? Math.min(20, base + (gap - near) * (near < 620 ? 0.09 : 0.05)) : base * (lost ? 0.5 : gap < 240 ? 0.55 : gap < 400 ? 0.85 : 1);
     this.vx = approach(this.vx, want, want < this.vx ? 1.6 : 0.25); this.wall += this.vx;
     if (this.t % 12 === 0) this.w.shake(2);
     if (p.x < this.wall + 20 && p.mode !== 'dead') p.hurt(this.wall, { kill: true });
@@ -590,16 +596,26 @@ define('tide', {
 // ---------------------------------------------------------------- enemies
 
 export class Enemy extends Entity {
+  get danger() { return true; } // red outline and warning arrows
   constructor(w, d) { super(w, d); this.homing = true; this.hp = 1; this.flash = 0; this.dir = this.get('dir') ? +this.get('dir') : -1; this.points = 100; }
   /** Shared contact rules. Returns true if the enemy was destroyed. */
   fight(p) {
     if (this.flash > 0) this.flash--;
+    if (this.trampled(p)) return true;
     if (this.flash === 0 && this.w.slashHits(this)) return this.damage(p, 'slash');
     if (!p.canAct || !this.touches(p)) return false;
     if (p.attacking && this.vulnerable(p)) return this.damage(p, 'body');
+    if (p.attacking || p.stun > 0) { if (this.flash === 0 && p.stun === 0) this.deflect(p); return false; }
     if (this.flash === 0) p.hurt(this.x);
     return false;
   }
+  /** A hoverboard or a strider at speed goes straight through anything smaller than a boss, guard or no guard, and does not slow down. */
+  trampled(p) {
+    if (!p.plowing || !p.canAct || this.isBoss || !this.touches(p)) return false;
+    this.hp = 0; this.kill(p); return true;
+  }
+  /** Flash hit a guard, a shield or raised quills: he is thrown well clear and is dizzy for a moment, but it costs him nothing. */
+  deflect(p, dir = Math.sign(p.x - this.x) || -p.facing) { this.flash = 12; this.w.effect('clang', this.x + dir * 20, this.y); p.repel(dir); }
   vulnerable() { return true; }
   damage(p, how) {
     this.hp--; this.flash = 14;
@@ -628,13 +644,13 @@ export class Shot extends Entity {
   update(p) {
     this.t++; this.px = this.x; this.py = this.y;
     if (this.kind === 'seek' && this.t < 90) { const a = Math.atan2(p.y - this.y, p.x - this.x); this.vx = approach(this.vx, Math.cos(a) * 3.4, 0.09); this.vy = approach(this.vy, Math.sin(a) * 3.4, 0.09); }
-    if (this.kind === 'clod') this.vy += 0.16;
+    if (this.kind === 'clod' || this.kind === 'ice') this.vy += 0.16;
     this.x += this.vx; this.y += this.vy;
-    if (this.w.slashHits(this) || ((p.shield || (this.kind === 'clod' && p.attacking)) && this.touches(p))) { this.pop(); return; } // a clod of earth breaks on a spin
+    if (this.w.slashHits(this) || ((p.shield || p.plowing || ((this.kind === 'clod' || this.kind === 'ice') && p.attacking)) && this.touches(p))) { this.pop(); return; } // a clod of earth breaks on a spin, and nothing small stops a ride
     if (this.touches(p)) { if (p.hurt(this.x)) this.pop(); }
     if (this.t > 220 || (this.t % 3 === 0 && this.kind !== 'wave' && this.w.col.isInside(this.x, this.y, null))) this.pop();
   }
-  pop() { this.remove(); if (this.kind === 'clod' || this.kind === 'quill') this.w.effect(this.kind === 'clod' ? 'rubble' : 'dust', this.x, this.y); else this.w.effect('zap', this.x, this.y); }
+  pop() { this.remove(); if (this.kind === 'ice' || this.kind === 'shard') this.w.effect(this.kind === 'ice' ? 'ice' : 'shards', this.x, this.y); else if (this.kind === 'clod' || this.kind === 'quill') this.w.effect(this.kind === 'clod' ? 'rubble' : 'dust', this.x, this.y); else this.w.effect('zap', this.x, this.y); }
 }
 
 /** Ground shockwave from slams. */
@@ -783,12 +799,11 @@ define('lancer', { label: 'Lancer (shielded)', group: 'Enemies', w: 56, h: 52, p
   fight(p) {
     if (this.flash > 0) this.flash--;
     const slash = this.w.slashHits(this), body = p.canAct && this.touches(p);
-    if ((slash || (body && p.attacking)) && this.flash === 0 && this.guarded(p)) {
-      this.flash = 12; this.w.effect('clang', this.x + this.dir * 20, this.y);
-      if (body || slash) { if (p.grounded) { p.gsp = this.dir * 6.5; p.lock = 10; if (p.ball && p.hasRoom(p.P.bodyHeight)) p.setBall(false); } else { p.bounce(6); p.vx = this.dir * 5; } }
+    if (this.trampled(p)) return true;
+    if (this.guarded(p) && (slash || body)) { // running into the shield is as harmless as hitting it; only the thrust of the lance hurts
+      if (this.flash === 0 && p.stun === 0) { if (slash || p.attacking || this.state !== 'thrust') this.deflect(p, this.dir); else p.hurt(this.x); }
       return false;
     }
-    if (this.flash > 0 && this.state !== 'tired' && body && this.guarded(p)) return false; // still bouncing off
     return super.fight(p);
   }
 });
