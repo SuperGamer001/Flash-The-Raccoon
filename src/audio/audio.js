@@ -34,7 +34,7 @@ export class Audio {
     this.wow = c.createOscillator(); this.wow.frequency.value = 0.37; this.wowDepth = gain(0); this.wow.connect(this.wowDepth); this.wow.start();
     this.workers = [0, 1].map(() => { const w = new Worker(new URL('./audio-worker.js', import.meta.url), { type: 'module' }); w.busy = 0; w.onmessage = (e) => { w.busy--; const f = this.jobs.get(e.data.id); this.jobs.delete(e.data.id); f?.(e.data); }; w.onerror = (e) => console.error('audio worker: ' + e.message); return w; });
     this.applyVolume();
-    if (c.state === 'suspended') { const go = () => c.resume(); addEventListener('keydown', go, { once: true }); addEventListener('pointerdown', go, { once: true }); }
+    const go = () => { if (c.state !== 'running') c.resume().catch(() => {}); }; for (const t of ['keydown', 'pointerdown', 'pointerup', 'touchend']) addEventListener(t, go, true); // a phone only allows sound once a finger is lifted, and may take it away again, for a call
     return (this.ready = this.renderSounds());
   }
   job(msg) { const w = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a)), id = ++this.id; w.busy++; return new Promise((ok) => { this.jobs.set(id, ok); w.postMessage({ id, ...msg }); }); }
@@ -42,6 +42,9 @@ export class Audio {
     const r = await this.job({ sounds: Object.fromEntries(names.map((n) => [n, this.sounds[n]])) });
     for (const [k, x] of Object.entries(r.sounds)) { const b = this.ctx.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); this.sfx[k] = b; }
   }
+
+  /** Silent while nobody is looking. Phones keep playing in a pocket otherwise. */
+  sleep(on) { if (this.ctx) (on ? this.ctx.suspend() : this.ctx.resume()).catch(() => {}); }
 
   applyVolume() {
     if (!this.ctx) return; const t = this.ctx.currentTime, v = (n) => (this.muted ? 0 : (n / 10) ** 1.6);

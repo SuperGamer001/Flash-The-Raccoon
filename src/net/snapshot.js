@@ -23,12 +23,12 @@ export function read(a) {
   const flag = (k) => (f & F[k]) !== 0;
   return { frame, x, y, vx: vx / 10, vy: vy / 10, angle: angle / 100, hr, state, i, left: flag('left'), grounded: flag('grounded'), up: flag('up'), overdrive: flag('overdrive'), shield: flag('shield'), hidden: flag('hidden'), steed: flag('steed'), sled: flag('sled'), drift: flag('drift'), stun: flag('stun'), grind: flag('grind'), out: flag('out') };
 }
-/** Several moments in one message, with the round they belong to. */
-export const pack = (round, samples) => ({ n: round, s: samples });
+/** Several moments in one message, with the round they belong to. at: frames since the start on the clock everybody shares, when the newest of them was now. */
+export const pack = (round, samples, at) => ({ n: round, s: samples, ...(Number.isFinite(at) ? { t: Math.round(at * 10) / 10 } : {}) });
 export function unpack(m) {
   if (!m || typeof m !== 'object' || !Number.isInteger(m.n) || !Array.isArray(m.s) || m.s.length > MAX_SAMPLES) return null;
   const out = []; for (const a of m.s) { const q = read(a); if (!q || (out.length && q.frame <= out.at(-1).frame)) return null; out.push(q); }
-  return out.length ? { round: m.n, samples: out } : null;
+  return out.length ? { round: m.n, samples: out, at: Number.isFinite(m.t) ? m.t : null } : null; // version 0.2.0 does not say when
 }
 /** Is there anything new to tell the others? */
 export const same = (a, b) => !!a && !!b && a.every((v, k) => k === 0 || v === b[k]);

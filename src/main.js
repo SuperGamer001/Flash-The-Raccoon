@@ -13,6 +13,8 @@ import { Splash } from './render/splash.js';
 import { drawOnline, drawTyping, drawLobby, drawKick, drawStandings } from './render/online-draw.js';
 import { Online, serverFor, isAbly } from './net/online.js';
 import { Audio } from './audio/audio.js';
+import { TouchPad } from './render/touch-pad.js';
+import { PADS } from './core/hints.js';
 import { DevPanel } from './tools/dev-panel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -45,12 +47,14 @@ class App {
     window.ftr?.onFullscreen((on) => { if (this.settings.fullscreen === on) return; this.settings.fullscreen = on; this.applySettings(); }); if (this.settings.fullscreen) window.ftr?.fullscreen(true);
     if (!window.ftr) { const now = () => { this.settings.fullscreen = !!document.fullscreenElement; this.applySettings(); }; document.addEventListener('fullscreenchange', now); now(); } // a website may only do this right after a key or a click
     if (!this.manual) this.audio.start(); // scripted runs stay silent unless they ask
-    this.input = new DeviceInput(window); this.pad = new Pad(); this.online = new Online(this, serverFor(online, location, this.devMode), isAbly(online.server));
+    this.input = new DeviceInput(window); this.pad = new Pad(); this.touch = new TouchPad($('touch'), this.input, () => this.pause()); this.online = new Online(this, serverFor(online, location, this.devMode), isAbly(online.server));
     this.panel = new DevPanel(this, $('dev'));
     this.fit(); addEventListener('resize', () => this.fit());
     addEventListener('keydown', (e) => this.onKey(e));
     addEventListener('blur', () => { if (!this.manual && !this.overlay && this.mode !== 'online') this.pause(); }); // friends do not wait
-    addEventListener('gamepaddisconnected', () => { if (this.screen !== 'play' || this.input.device === 'keys' || this.manual) return; this.pause(); this.toast('The controller was disconnected'); });
+    addEventListener('gamepaddisconnected', () => { if (this.screen !== 'play' || !PADS[this.input.device] || this.manual) return; this.pause(); this.toast('The controller was disconnected'); });
+    document.addEventListener('visibilitychange', () => { const away = document.hidden; if (this.input.device !== 'touch' || this.manual) return; if (away && this.mode !== 'online') this.pause(); this.audio.sleep(away); }); // another app, or the screen went dark
+    if (!window.ftr) this.guardBack();
     const c = this.canvas; c.onpointermove = (e) => this.pointerMove(e); c.onpointerdown = (e) => this.pointerDown(e); c.onpointerup = (e) => this.pointerUp(e); c.onpointercancel = () => { this.press = null; };
     this.toTitle();
     const mode = window.ftr?.mode;
@@ -62,10 +66,19 @@ class App {
 
   applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; this.renderer.skyLight = s.light; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) localStorage.setItem('ftr', JSON.stringify(s)); }
 
-  /** As large as fits, in real screen pixels; a whole scale when one is close, so pixels stay square. */
+  /** The back button and the back swipe of a phone go one menu back instead of leaving the page. On the title they leave. */
+  guardBack() {
+    let set = false; addEventListener('pointerup', (e) => { if (set || e.pointerType !== 'touch' || this.screen === 'title') return; set = true; history.pushState('game', ''); });
+    addEventListener('popstate', () => { set = false; if (this.screen !== 'title' && !this.tool) this.goBack(); });
+  }
+
+  /** As large as fits, in real screen pixels; a whole scale when one is close, so pixels stay square. On an upright phone the picture is at the top, and the controls are below it. */
   fit() {
-    const d = devicePixelRatio || 1, s = Math.min((innerWidth * d) / VIEW_W, (innerHeight * d) / VIEW_H), k = s >= 1 && s - Math.floor(s) < 0.12 ? Math.floor(s) : s, c = this.canvas;
+    const thumbs = (this.fitFor = this.input.device) === 'touch'; $('stage').classList.toggle('tall', thumbs && innerHeight > innerWidth); this.canvas.classList.toggle('fine', thumbs);
+    const d = Math.min(devicePixelRatio || 1, thumbs ? 2 : 9), // nobody sees more than that on a phone, but it would have to draw it
+      s = Math.min((innerWidth * d) / VIEW_W, (innerHeight * d) / VIEW_H), k = s >= 1 && s - Math.floor(s) < 0.12 ? Math.floor(s) : s, c = this.canvas;
     c.width = Math.max(1, Math.round(VIEW_W * k)); c.height = Math.max(1, Math.round(VIEW_H * k)); c.style.width = c.width / d + 'px'; c.style.height = c.height / d + 'px';
+    const { left, right, bottom } = c.getBoundingClientRect(); this.touch.fit({ left, right, bottom });
     if (this.ready) this.renderer.present();
   }
 
@@ -194,7 +207,7 @@ class App {
     if (it[3]) { this.nudge = 12; this.audio.play('clang', { gain: 0.5 }); return; } // locked
     this.audio.play(/^(BACK|QUIT|LEAVE|DELETE|NO\b)/.test(it[0]) ? 'back' : 'select'); it[1]();
   }
-  fullscreen(on) { if (window.ftr) window.ftr.fullscreen(on); else (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => this.toast('This browser needs a key or a click for that. Try F11')); }
+  fullscreen(on) { if (window.ftr) window.ftr.fullscreen(on); else (on ? document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { if (this.input.device === 'touch') return screen.orientation?.lock?.('landscape').catch(() => {}); }) : document.exitFullscreen()).catch(() => this.toast('This browser needs a key or a click for that. Try F11')); }
   setVolume(k, v) { const s = this.settings; v = Math.max(0, Math.min(10, v)); if (s[k] === v && !s.muted) return; s[k] = v; s.muted = false; this.applySettings(); this.audio.play('move'); }
 
   // ---- mouse and touch ----------------------------------------------------------
@@ -298,7 +311,7 @@ class App {
       case 'controls': return [['BACK', () => this.goBack()]];
       case 'options': return [
         dial('MUSIC', 'music', 'HOW LOUD THE MUSIC IS'), dial('SOUND', 'sound', 'HOW LOUD EVERYTHING ELSE IS'),
-        flip('FULLSCREEN', 'fullscreen', 'FILL THE WHOLE SCREEN WITH THE GAME', () => this.fullscreen(!s.fullscreen)), // the window answers, and that sets s.fullscreen
+        ...(window.ftr || document.fullscreenEnabled ? [flip('FULLSCREEN', 'fullscreen', 'FILL THE WHOLE SCREEN WITH THE GAME', () => this.fullscreen(!s.fullscreen))] : []), // an iPhone cannot; // the window answers, and that sets s.fullscreen
         flip('SKY LIGHTING', 'light', 'THE GROUND AND FLASH TAKE ON THE COLORS OF THE SKY'), flip('GLITCH EFFECTS', 'glitch', 'FLICKER AND TORN LINES WHERE THE CORRUPTION IS STRONG'),
         ['RESET MY SAVED DATA', () => this.askReset(1), null, false, '', 'ERASES YOUR PROGRESS. ASKS TWICE BEFORE IT DOES'], ['BACK', () => this.back()]];
       case 'reset': { const no = ['NO, KEEP MY DATA', () => this.toOptions()]; return this.resetStep === 1 ? [no, ['YES, RESET IT', () => this.askReset(2)]] : [['YES, ERASE IT ALL', () => this.eraseSave()], no]; }
@@ -308,7 +321,7 @@ class App {
     return null;
   }
 
-  draw(alpha) { this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
+  draw(alpha) { if (this.input.device !== this.fitFor) this.fit(); this.touch.show(this.input.device === 'touch', this.screen === 'play'); this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
   paint(alpha, r) {
     if (this.splash) { r.begin(); if (this.splash.leaving) drawTitle(this, r); this.splash.draw(r.ui); return; }
     const page = { levels: drawLevels, challenge: drawChallenge, tag: drawTag, online: drawOnline, typing: drawTyping, lobby: drawLobby, kick: drawKick }[this.screen]; if (page) { r.begin(); page(this, r); return; }

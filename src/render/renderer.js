@@ -688,8 +688,9 @@ export class Renderer {
     if (showInteg) { text(ctx, isWild(this.theme(this.cx + VW / 2)) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', W - 12 - 28 + j, 34, integ > 60 ? '#9af4ff' : integ > 25 ? '#ffc52e' : '#ff5a5a', { align: 1, shadow: sh }); text(ctx, integ + '%', W - 12, 34, '#ffffff', { align: 1, shadow: sh });
     ctx.fillStyle = sh; ctx.fillRect(W - 119, 44, 108, 6); for (let i = 0; i < 21; i++) { ctx.fillStyle = i < integ / 4.76 ? (integ > 60 ? '#22d3ee' : integ > 25 ? '#ffc52e' : '#ff3b3b') : '#2a2347'; ctx.fillRect(W - 117 + i * 5, 45 + (j && i % 4 === 0 ? 1 : 0), 4, 4); } }
     // speed
-    const v = p.mode === 'grind' ? Math.abs(p.gsp) : p.speed, n = Math.round((v / 27) * 24); ctx.fillStyle = sh; ctx.fillRect(10, H - 18, 124, 8); for (let i = 0; i < 24; i++) { ctx.fillStyle = i < n ? (i > 18 ? '#ff3df0' : i > 10 ? '#ffc52e' : '#22d3ee') : '#2a234799'; ctx.fillRect(12 + i * 5, H - 16, 4, 4); }
-    if (p.overdrive > 0 && (p.overdrive > 90 || t % 10 < 5)) text(ctx, 'OVERDRIVE', w.boss ? 10 : 140, w.boss ? H - 30 : H - 18, '#ffc52e', { shadow: sh });
+    const thumbs = this.device === 'touch', gx = thumbs ? (W - 124) / 2 : 10, gy = thumbs ? 26 : H - 18; // the corner at the bottom left belongs to the stick
+    const v = p.mode === 'grind' ? Math.abs(p.gsp) : p.speed, n = Math.round((v / 27) * 24); ctx.fillStyle = sh; ctx.fillRect(gx, gy, 124, 8); for (let i = 0; i < 24; i++) { ctx.fillStyle = i < n ? (i > 18 ? '#ff3df0' : i > 10 ? '#ffc52e' : '#22d3ee') : '#2a234799'; ctx.fillRect(gx + 2 + i * 5, gy + 2, 4, 4); }
+    if (p.overdrive > 0 && (p.overdrive > 90 || t % 10 < 5)) text(ctx, 'OVERDRIVE', thumbs ? gx + 130 : w.boss ? 10 : 140, thumbs ? gy : w.boss ? H - 30 : H - 18, '#ffc52e', { shadow: sh });
     if (w.boss) this.bossMarker(ctx, w.boss, w.frame);
     if (w.boss) { const b = w.boss, bw = 260, x = (W - bw) / 2; text(ctx, b.title, W / 2, H - 34, { tempest: '#ffe07a', lodestar: '#c8a8ff', tusker: '#ffc08a', gravelmaw: '#f0d0a0', frostwing: '#c4ecff', hollowheart: '#ff9af4' }[b.type] ?? '#ff7ad8', { align: 0.5, shadow: sh }); ctx.fillStyle = sh; ctx.fillRect(x - 2, H - 24, bw + 4, 10); ctx.fillStyle = b.flash % 6 > 2 ? '#ffffff' : '#ff3b3b'; ctx.fillRect(x, H - 22, bw * Math.max(0, b.hp / b.maxHp), 6); }
     // zone card

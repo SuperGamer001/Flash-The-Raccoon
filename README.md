@@ -6,7 +6,7 @@ By InterLinked Creations and Planet Kodiak Games.
 
 ![Title screen: Flash running below the game logo, with floating city islands behind](docs/screenshots/title.png)
 
-> **Want to play?** Download the installer for Windows or Mac from the [Releases page](https://github.com/SuperGamer001/Flash-The-Raccoon/releases). The [install guide](#install-guide) covers every step.
+> **Want to play?** Open **[supergamer001.github.io/Flash-The-Raccoon](https://supergamer001.github.io/Flash-The-Raccoon/)** in a browser, on a computer or a phone. Or download the installer for Windows or Mac from the [Releases page](https://github.com/SuperGamer001/Flash-The-Raccoon/releases). The [install guide](#install-guide) covers every step.
 
 - [The game](#the-game)
 - [Install guide](#install-guide)
@@ -27,10 +27,10 @@ By InterLinked Creations and Planet Kodiak Games.
 - A way out of the city: vines, dandelion gliders, geysers, lakes to swim in or run across, running birds to ride, and beasts instead of robots.
 - Over the mountains and down the far side: a sled, ice, an avalanche, and the place the corruption comes from.
 - A campaign, and a Time Attack mode for beating your own best times.
-- Online rounds with up to eight friends in one room, on the desktop and in the browser.
+- Online rounds with up to eight friends in one room, on the desktop, in the browser and on phones.
 - Eighteen songs that bend out of shape as the corruption rises.
 - A level editor, animation editor and sound editor built into the game.
-- Keyboard or gamepad, plus mouse and touch in the menus. Hints show the buttons of whatever you are using.
+- Keyboard, gamepad or touch screen, and the mouse in the menus. Hints show the buttons of whatever you are using.
 
 The world starts out bright and gets a little more corrupted as you go. **City integrity**, at the top right of the screen, shows how much of the city is still healthy. Out on the ground the integrity bar is hidden for now. Finishing a level wins some of it back.
 
@@ -112,9 +112,26 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 ## Install guide
 
+### Phone or browser
+
+There is nothing to install. Open [supergamer001.github.io/Flash-The-Raccoon](https://supergamer001.github.io/Flash-The-Raccoon/).
+
+![The game on a phone held sideways, with a stick on the left and the buttons A and B on the right](docs/screenshots/phone.png)
+
+On a phone, a stick and two buttons appear as soon as a level starts. [Controls](#controls) says what they do.
+
+- Hold the phone sideways for the biggest picture. Upright works too: the controls are then below the picture.
+- **Android:** turn on **FULLSCREEN** under OPTIONS to hide the browser around the game.
+- **iPhone:** in Safari, tap **Share** and then **Add to Home Screen**. The game then opens without the browser around it.
+- Your options, unlocked levels and records stay in that browser. Another browser, or the game on the home screen, starts with its own.
+
+The touch controls were tested in browsers that act like phones, not on every real one. If something is off on yours, please open an issue and name the phone.
+
+### Desktop
+
 The game runs offline once it is installed. Only playing with friends needs the internet. It was made and tested on Windows 11. The Mac version is built automatically and has not been tried on a real Mac yet. If you try it, please open an issue and say how it went.
 
-### Windows
+#### Windows
 
 1. Go to the [Releases page](https://github.com/SuperGamer001/Flash-The-Raccoon/releases) and download the file ending in `win.exe` from the newest release.
 2. Open it. Windows may say **Windows protected your PC**, because the installer is not signed. Choose **More info**, then **Run anyway**.
@@ -122,7 +139,7 @@ The game runs offline once it is installed. Only playing with friends needs the 
 
 The game is then in the Start menu and on the desktop.
 
-### Mac
+#### Mac
 
 1. Go to the [Releases page](https://github.com/SuperGamer001/Flash-The-Raccoon/releases) and download the file ending in `mac.dmg` from the newest release. It is for both Intel and Apple silicon Macs.
 2. Open it and drag **Flash the Raccoon** into **Applications**.
@@ -206,9 +223,8 @@ To remove the game again, delete the game folder.
 - If two of you want the same color, the second one gets a free one that looks different.
 - When the host leaves, the next player in the room takes over. The host can also remove somebody, and that person cannot come back into the room.
 - There is no corruption here, and nothing in these rounds changes your unlocked levels or records.
-- The desktop game and the browser version play together. The browser version needs a keyboard or a gamepad. A phone can only use the menus.
-
-How to get a server for you and your friends is described in [Set up online play](#set-up-online-play).
+- You see your friends where they are at this moment. The game works out the last bit of the way itself, so somebody who suddenly stops or turns around may slide a little.
+- The desktop game, browsers and phones all play together.
 
 ## If something goes wrong
 
@@ -222,12 +238,13 @@ How to get a server for you and your friends is described in [Set up online play
 | "Running scripts is disabled on this system" | PowerShell is blocking npm. Use **Play Flash.cmd**, or type the commands in Command Prompt instead. |
 | "Electron failed to install correctly", or the download stops halfway | Check your connection, delete the `node_modules` folder in the game folder, and start again. School and work networks sometimes block the download. |
 | "Could not read package.json" | The terminal is in the wrong folder. Open it in the folder that contains `package.json`. |
-| No sound | Press **M**, in case the game is muted. Then check the volume under OPTIONS. |
+| No sound | Press **M**, in case the game is muted. Then check the volume under OPTIONS. On an iPhone, check the silent switch too. |
+| No stick and buttons on a phone | They only show up while you play, not in the menus. If a keyboard or a gamepad is connected, touch the screen once. |
 | The glitch effects bother you | Turn off **GLITCH EFFECTS** under OPTIONS. |
 | A level is locked | Finish the level before it in the campaign. |
-| "Online play is not set up in this copy of the game" | The game does not know a server yet. See [Set up online play](#set-up-online-play). |
-| "The server does not answer" | Check your connection, and that `data/online.json` has the address that `npm run deploy` printed. If you run the server on your own computer, check that its window is still open. A website that is not listed in `ALLOWED_ORIGINS` gets this message too. |
-| "Your game is a different version" | Everybody in a room needs the same version of the game, with the same levels. |
+| "Playing with friends does not work in this copy of the game" | Get the newest version, or play in the browser. |
+| "The server does not answer" | Check your internet connection and try again in a minute. |
+| "Your game is a different version" | Everybody in a room needs the newest version. Download the newest installer, or reload the page in the browser. |
 
 Still stuck? Open an issue on the GitHub page with the text from the window.
 
@@ -237,28 +254,28 @@ Reach the Sky Gate at the end of each level, or the stone arch once you are out 
 
 ### Controls
 
-| Action | Keyboard | Gamepad |
-|---|---|---|
-| Run, look up, crouch | Arrows or WASD | Stick or d-pad |
-| Jump, then double jump | Space, Z, K or Up | Bottom or right button (A or B, on PlayStation cross or circle) |
-| Staff attack; in the air, a dash that homes in on marked targets | X, J or left Shift | Left or top button (X or Y, on PlayStation square or triangle) |
-| Ground pound | Down + attack in the air | Same |
-| Roll | Down while running | Same |
-| Spin dash | Hold Down, tap Jump to charge, release Down | Same |
-| Wall slide and wall jump | Hold toward a wall, then Jump | Same |
-| Grind | Land on a rail; hold Down for more speed | Same |
-| Hoverboard and sled | Attack to spin; Jump again in the air for a trick | Same |
-| Cannon | Walk in; Jump or attack fires it early | Same |
-| Jet stream | Up and Down steer | Same |
-| Swim | Left and Right; Down dives, Jump leaps out | Same |
-| Vine | Jump at it to catch it, Left and Right swing, Jump lets go | Same |
-| Dandelion | Left and Right steer, Down sinks faster, Jump lets go | Same |
-| Strider | Jump on; Jump again in the air to flap | Same |
-| Pause and resume | Esc | Menu, Options or + |
-| Mute | M | |
-| Fullscreen | F11; on a Mac, Ctrl+Command+F; or under OPTIONS | Under OPTIONS |
+| Action | Keyboard | Gamepad | Touch screen |
+|---|---|---|---|
+| Run, look up, crouch | Arrows or WASD | Stick or d-pad | The stick, wherever your left thumb comes down |
+| Jump, then double jump | Space, Z, K or Up | Bottom or right button (A or B, on PlayStation cross or circle) | A |
+| Staff attack; in the air, a dash that homes in on marked targets | X, J or left Shift | Left or top button (X or Y, on PlayStation square or triangle) | B |
+| Ground pound | Down + attack in the air | Same | Same |
+| Roll | Down while running | Same | Same |
+| Spin dash | Hold Down, tap Jump to charge, release Down | Same | Same |
+| Wall slide and wall jump | Hold toward a wall, then Jump | Same | Same |
+| Grind | Land on a rail; hold Down for more speed | Same | Same |
+| Hoverboard and sled | Attack to spin; Jump again in the air for a trick | Same | Same |
+| Cannon | Walk in; Jump or attack fires it early | Same | Same |
+| Jet stream | Up and Down steer | Same | Same |
+| Swim | Left and Right; Down dives, Jump leaps out | Same | Same |
+| Vine | Jump at it to catch it, Left and Right swing, Jump lets go | Same | Same |
+| Dandelion | Left and Right steer, Down sinks faster, Jump lets go | Same | Same |
+| Strider | Jump on; Jump again in the air to flap | Same | Same |
+| Pause and resume | Esc | Menu, Options or + | Button at the top right |
+| Mute | M | | |
+| Fullscreen | F11; on a Mac, Ctrl+Command+F; or under OPTIONS | Under OPTIONS | Under OPTIONS |
 
-In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a finger. The game pauses by itself when you switch to another window or the gamepad disconnects, except in a round with friends.
+In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a finger. On a phone, the back button or back swipe goes one menu back. The game pauses by itself when you switch to another window or app, or the gamepad disconnects, except in a round with friends.
 
 ### Options
 
@@ -329,7 +346,7 @@ Pick something on the left and click to place it. Drag to move, Alt+drag to copy
 - **Level** has the level's music, the target time for ranks, and **Win heals**: how much corruption finishing the level removes.
 - **Themes** has every color and style of a theme with a live preview. Duplicate one to start your own.
 - **Upside-down routes** run between two gravity gates. Tick **Plated underside** on the terrain above, and **Hangs from a ceiling** on decorations that belong there.
-- **Hint signs** can name a button without knowing the player's device. Write `{JUMP}` and the sign says SPACE on a keyboard and A on an Xbox pad. The sign's settings list all the names.
+- **Hint signs** can name a button without knowing the player's device. Write `{JUMP}` and the sign says SPACE on a keyboard and A on an Xbox pad or a phone. The sign's settings list all the names.
 - **Checks** lists problems such as a missing goal or a floating enemy. Click one to go there.
 
 #### Fast and slow
@@ -370,49 +387,7 @@ A melody is written as `note.length`, with the length in sixteenths: `e5.2 g5.2 
 
 ## For developers
 
-The game runs on [Electron](https://www.electronjs.org) and plain JavaScript, with no build step. The only library in the game is the one from [Ably](https://ably.com) that carries the messages between friends. electron-builder is only there to make the installers. Start it with `npm run dev`, change a file in `src/` or `data/`, press F5 in the game, and the change is there. Changes in `electron/` need a restart. The version number shown in the game comes from `package.json`.
-
-### Set up online play
-
-There are two parts. **Ably** carries everything the players send each other while they play. The **server** in `server/` is small: it opens rooms, decides who may enter, keeps the results, and hands out short-lived passes for Ably. The Ably key stays on that server. It is never part of the game, the website or this repository.
-
-**Try it on your own computer.** This needs no account:
-
-```
-npm run online
-```
-
-Then open `http://localhost:8787` in a browser, or start the desktop game with `npm run dev`. A small stand-in on your computer takes the place of Ably. To be two people, use the desktop game and a browser, or two different browsers. Two windows of the same browser count as the same person.
-
-**Use the real Ably.**
-
-1. Make a free account at [ably.com](https://ably.com) and create an app.
-2. Under **API Keys**, create a key that may *publish*, *subscribe* and use *presence*, and check **Revocable tokens**. With that, somebody the host removes is cut off at once. Without it, it can take up to ten minutes until they can no longer listen.
-3. In the app's settings, add a rule for `flash` with **Server-side batching enabled** and an interval of 200 ms. It puts the moves of several players into one message. Without it, a full room goes past the hourly limit of the free plan after about a quarter of an hour.
-4. Copy `server/.dev.vars.example` to `server/.dev.vars` and put the key behind `ABLY_API_KEY=`. Git ignores that file. Treat the key like a password: do not send it to anybody or put it anywhere else.
-5. Run `npm run online` again. It says whether it uses the real Ably.
-
-**Play over the internet.** Your friends have to reach the server, so it needs a place on the web. It is ready for [Cloudflare Workers](https://workers.cloudflare.com), whose free plan is enough for a group of friends, and the browser version of the game goes there too:
-
-```
-cd server
-npm run deploy                 puts the server and the website online, and prints the address
-npm run key                    asks for the Ably key and stores it there as a secret
-```
-
-The first time, this opens a browser window so you can log in to Cloudflare. Your friends can now play at the printed address. For the desktop game and for GitHub Pages, put the same address into `data/online.json`, for example `{ "server": "https://flash-the-raccoon.your-name.workers.dev" }`, before you build the installers. It has to be the address that `npm run deploy` printed, not one of Ably. Restart the game afterwards. Run `npm run deploy` again after every change to the levels or the physics, because everybody in a room needs the same ones.
-
-**Put the browser version on GitHub Pages.** GitHub Pages only hands out files, so the game there uses the same server on Cloudflare as the desktop game does.
-
-1. The server has to know the website. Its address is in `ALLOWED_ORIGINS` in `server/wrangler.jsonc`, without the name of the repository: `https://supergamer001.github.io`. In a copy of this repository, put your own there. Then run `npm run deploy` in `server/`.
-2. Commit and push, with `data/online.json` in it.
-3. On GitHub, open **Settings**, **Pages**. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`, and press **Save**.
-
-A few minutes later the game is at `https://supergamer001.github.io/Flash-The-Raccoon/`. There is nothing to build, and every push to `main` updates it. If a push changes the levels or the physics, run `npm run deploy` as well.
-
-The server is one function that takes a request and returns a response (`server/src/app.js`), so it can move to another host. `server/local.mjs` shows how it runs in plain Node. If it moves to your own domain, add the address to `connect-src` in `index.html`. Every other website that uses the server has to be listed in `ALLOWED_ORIGINS`, separated by commas.
-
-What the server does not trust: names are cleaned up, player ids come from a signed pass, a pass for Ably opens one room only and ends after ten minutes, and a finishing time has to fit the server's own clock. Positions are only drawn, never used for anything else.
+The game runs on [Electron](https://www.electronjs.org) and plain JavaScript, with no build step. The only library in the game carries the messages between friends. electron-builder is only there to make the installers. Start it with `npm run dev`, change a file in `src/` or `data/`, press F5 in the game, and the change is there. Changes in `electron/` need a restart. The version number shown in the game comes from `package.json`.
 
 ### Releasing a new version
 
@@ -445,8 +420,6 @@ node tools/ftr.mjs shot 12000                        screenshot from the real ga
 node tools/ftr.mjs replay captures/<file>.json --trace=60
 node tools/ftr.mjs bot level1 --seeds=4              a bot plays the level and reports deaths and stalls
 node tools/pace.mjs level1                           lists enemies that stand in a fast stretch
-npm run online                                       the server for playing with friends, on this computer
-npm run web                                          put the browser version into dist/web
 npm test
 ```
 
@@ -460,18 +433,14 @@ assets/          sprite sheets and the game's icon
 src/physics/     curves to collision segments, sensors, the body controller
 src/game/        the simulation. No drawing and no clock in here, so it also runs in Node.
                  entities.js has the things from the city, wilds.js the ones from the ground
-src/core/        input, button names, the pixel font and small helpers
+src/core/        input, touch controls, button names, the pixel font and small helpers
 src/render/      all drawing. Backgrounds, terrain, enemies and the studio logos are
                  painted by code. The files starting with wild- draw the planet's ground,
                  the ones starting with peak- the mountains and what is behind them
 src/audio/       the synthesizer, and the player that follows the game
-src/net/         playing with friends. transport.js is the only file that knows Ably, and
-                 protocol.js has everything the game and the server agree on
+src/net/         playing with friends. rivals.js decides where the others are shown
 src/tools/       F1 to F4
-server/          the server for playing with friends: src/room.js has the rules of a room,
-                 src/worker.js runs it on Cloudflare, local.mjs on your own computer
-tools/           command line, bot, the browser version, and the scripts that generated
-                 the levels and the icon
+tools/           command line, bot, and the scripts that generated the levels and the icon
 tests/           npm test
 docs/            screenshots for this page
 .github/         the workflow that builds the installers for a release

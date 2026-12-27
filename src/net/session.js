@@ -2,7 +2,7 @@
 // what the backend said last and tells the game when that changes. Everything it needs from
 // outside is handed in, so it also runs in the tests.
 
-import { PROTOCOL, Problem, readRoom, sendEvery } from './protocol.js';
+import { PROTOCOL, Problem, readRoom } from './protocol.js';
 import { Rivals } from './rivals.js';
 import { connect } from './transport.js';
 
@@ -22,6 +22,8 @@ export class Session {
   }
   /** The time on the backend's clock, which everybody in the room shares. */
   now() { return this.clock() + this.ahead; }
+  /** The same in frames since the start of the round, with everything after the point. */
+  get frames() { const r = this.room?.round; return r ? ((this.now() - r.startAt) * 60) / 1000 : 0; }
   get host() { return !!this.room && this.room.host === this.me; }
   get self() { return this.room?.players.find((p) => p.id === this.me) ?? null; }
 
@@ -50,7 +52,7 @@ export class Session {
       getToken: async () => { if (ready) { const t = ready; ready = null; return t; } return (await this.token()).token; },
       on: {
         room: (r) => this.hear(r), here: (ids) => { this.here = ids; }, gap: () => this.pulse(),
-        move: (id, m) => { if (id !== this.me && this.room?.players.some((p) => p.id === id)) this.rivals.add(id, m); },
+        move: (id, m) => { if (id !== this.me && this.room?.players.some((p) => p.id === id)) this.rivals.add(id, m, this.frames); },
         state: (s, gone) => { if (visit !== this.visit) return; if (s === 'failed' || gone) this.pulse(); this.setLine(s === 'connected' ? 'on' : s === 'connecting' && this.line !== 'on' ? this.line : 'lost'); },
       },
     });
@@ -64,7 +66,7 @@ export class Session {
     if (!r.players.some((p) => p.id === this.me)) { if (old) this.pulse(); return true; } // we lost our seat: find out why
     if (old && r.rev === old.rev) return true;
     this.room = r; const me = this.self; if (this.profile && me) this.profile = { name: me.name, color: me.color };
-    if (r.round && r.round.n !== this.rivals.round) this.rivals.reset(r.round.n, sendEvery(r.players.length)); this.rivals.setPace(sendEvery(r.players.length)); this.rivals.keep(new Set(r.players.map((p) => p.id)));
+    if (r.round && r.round.n !== this.rivals.round) this.rivals.reset(r.round.n); this.rivals.keep(new Set(r.players.map((p) => p.id)));
     this.on.room(r, old); return true;
   }
   /** Are we still in? A seat that was given away while the computer slept is asked for again. */
@@ -89,5 +91,5 @@ export class Session {
 
   /** Say goodbye. `last` when the window is closing: the request then outlives the page. */
   leave(last = false) { if (this.room) this.post(`/v1/rooms/${this.room.code}/leave`, {}, { last }).catch(() => {}); this.drop(); }
-  drop() { this.visit++; clearInterval(this.beat); this.wire?.close(); this.wire = null; this.room = null; this.me = null; this.pulsing = false; this.here = new Set(); this.rivals.reset(0, 6); this.setLine('off'); }
+  drop() { this.visit++; clearInterval(this.beat); this.wire?.close(); this.wire = null; this.room = null; this.me = null; this.pulsing = false; this.here = new Set(); this.rivals.reset(0); this.setLine('off'); }
 }

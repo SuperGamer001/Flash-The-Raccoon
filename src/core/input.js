@@ -43,13 +43,14 @@ const KEYMAP = {
 
 const FACE = 15, START = 16; // pad bits: four face buttons, then pause
 
-/** Browser-side keyboard + gamepad reader. */
+/** Browser-side keyboard, gamepad and touch reader. */
 export class DeviceInput {
   constructor(target = window) {
     this.keys = 0;
     this.latched = 0; // taps shorter than one frame still register
     this.enabled = true;
-    this.device = 'keys'; // what the player touched last: 'keys', or the kind of pad
+    this.touch = 0; // what the thumbs hold on a touch screen, see press()
+    this.device = !globalThis.ftr && globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keys'; // what the player touched last: 'keys', 'touch', or the kind of pad
     this.hush = 0; this.before = 0; this.upTap = 0; // Up jumps too: a press holds jump for a few frames
     target.addEventListener('keydown', (e) => {
       if (!isTyping(e)) this.device = 'keys';
@@ -68,7 +69,10 @@ export class DeviceInput {
       if (b) this.keys &= ~b;
     });
     target.addEventListener('blur', () => { this.keys = 0; this.latched = 0; });
+    for (const t of ['pointerdown', 'pointermove']) target.addEventListener(t, (e) => { if (e.pointerType === 'touch') this.device = 'touch'; else if (this.device === 'touch') this.device = 'keys'; }, { capture: true, passive: true });
   }
+  /** The controls on the screen say what is held now. */
+  press(mask) { this.latched |= mask & ~this.touch; this.touch = mask; }
 
   /** Every pad at once: stick and d-pad as a mask, face buttons and pause as bits. */
   readPads() {
@@ -100,7 +104,7 @@ export class DeviceInput {
   /** Mask for the next simulation frame. In a menu only one face button means yes. */
   sample(menu = false) {
     if (!this.enabled) return 0;
-    const { dirs, bits } = this.readPads(); let m = this.keys | this.latched | dirs;
+    const { dirs, bits } = this.readPads(); let m = this.keys | this.latched | dirs | this.touch;
     if (menu) { if (bits & (1 << menuButtons(this.device).ok)) m |= BTN.JUMP; } else { if (bits & 3) m |= BTN.JUMP; if (bits & 12) m |= BTN.ACTION; }
     if (m & BTN.OK) { if (menu) m |= BTN.JUMP; m &= ~BTN.OK; } // Enter says yes in menus and does nothing in the game
     if (menu) this.upTap = 0; else if (this.upTap > 0) { m |= BTN.JUMP; this.upTap--; }
@@ -109,7 +113,7 @@ export class DeviceInput {
   }
 
   /** Forget what is held now. Pad buttons count again after they are let go. */
-  clear() { this.keys = 0; this.latched = 0; this.upTap = 0; this.hush = FACE | START; }
+  clear() { this.keys = 0; this.latched = 0; this.touch = 0; this.upTap = 0; this.hush = FACE | START; }
 }
 
 export function isTyping(e) {

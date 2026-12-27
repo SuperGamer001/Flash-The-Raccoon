@@ -2,7 +2,7 @@
 import { PixelBuffer } from '../core/pixels.js';
 import { text, UI_W as W, UI_H as H } from './text.js';
 import { VIEW_W, VIEW_H } from '../game/camera.js';
-import { fill, words, menuButtons, toolKey, fullscreenKey, PADS } from '../core/hints.js';
+import { fill, tapped, words, menuButtons, toolKey, fullscreenKey, PADS } from '../core/hints.js';
 import { toCanvas } from './renderer.js';
 import { paintChunk, preparePieces } from './terrain.js';
 import { clock, gapText } from '../game/save.js';
@@ -24,7 +24,7 @@ function buildLogo() {
 
 /** The bottom line of every menu: what the buttons do, and the version of the game. */
 export function foot(ctx, app, hint) {
-  const o = { shadow: SH }; if (hint) text(ctx, fill(hint, app.input.device), W / 2, H - 14, '#d8d2f4', { ...o, align: 0.5 });
+  const o = { shadow: SH }; if (hint) text(ctx, fill(app.input.device === 'touch' ? tapped(hint) : hint, app.input.device), W / 2, H - 14, '#d8d2f4', { ...o, align: 0.5 });
   text(ctx, 'V' + app.version + (app.devMode ? ' DEV' : ''), W - 10, H - 14, '#d8d2f4', { ...o, align: 1 });
 }
 export const NAV = '{OK}: SELECT   {BACK}: BACK';
@@ -66,11 +66,11 @@ export function drawPause(app, r) {
 }
 
 export function drawControls(app, r) {
-  const ctx = r.ui, d = app.input.device, p = PADS[d]; ctx.fillStyle = '#0b0818dd'; ctx.fillRect(40, 14, W - 80, H - 36); text(ctx, p ? 'CONTROLS: GAMEPAD' : 'CONTROLS: KEYBOARD', W / 2, 26, '#ffe81a', { align: 0.5, scale: 2 });
-  const [run, jump, hit] = p ? ['STICK / D-PAD', `${p[menuButtons(d).ok]} / ${p[menuButtons(d).back]}`, `${p[2]} / ${p[3]}`] : ['ARROWS / WASD', 'SPACE / Z', 'X / J / SHIFT'], J = words(d).JUMP, X = words(d).ATTACK;
-  const rows = [[run, 'RUN, LOOK, CROUCH'], [jump, 'JUMP. AGAIN IN THE AIR: DOUBLE JUMP'], [hit, 'STAFF ATTACK ON THE GROUND'], [`${X} IN THE AIR`, 'AIR DASH. HOMES IN ON MARKED TARGETS'], [`DOWN + ${X} IN THE AIR`, 'GROUND POUND'], ['DOWN WHILE RUNNING', 'ROLL. GAINS SPEED DOWNHILL'], [`DOWN + ${p ? J : 'JUMP'}, THEN RELEASE`, `SPIN DASH. TAP ${p ? J : 'JUMP'} TO CHARGE`], ['PRESS INTO A WALL', 'WALL SLIDE. JUMP TO KICK OFF'], ['LAND ON A RAIL', 'GRIND. HOLD DOWN FOR SPEED'], ['HOVERBOARD', `${X} SPINS. JUMP AGAIN IN THE AIR FOR A TRICK`], p ? [p[4], 'PAUSE AND RESUME'] : ['ESC / M', 'PAUSE / MUTE']];
+  const ctx = r.ui, d = app.input.device, p = PADS[d], touch = d === 'touch'; ctx.fillStyle = '#0b0818dd'; ctx.fillRect(40, 14, W - 80, H - 36); text(ctx, touch ? 'CONTROLS: TOUCH SCREEN' : p ? 'CONTROLS: GAMEPAD' : 'CONTROLS: KEYBOARD', W / 2, 26, '#ffe81a', { align: 0.5, scale: 2 });
+  const [run, jump, hit] = touch ? ['STICK, LEFT THUMB', 'A', 'B'] : p ? ['STICK / D-PAD', `${p[menuButtons(d).ok]} / ${p[menuButtons(d).back]}`, `${p[2]} / ${p[3]}`] : ['ARROWS / WASD', 'SPACE / Z', 'X / J / SHIFT'], J = words(d).JUMP, X = words(d).ATTACK;
+  const rows = [[run, 'RUN, LOOK, CROUCH'], [jump, 'JUMP. AGAIN IN THE AIR: DOUBLE JUMP'], [hit, 'STAFF ATTACK ON THE GROUND'], [`${X} IN THE AIR`, 'AIR DASH. HOMES IN ON MARKED TARGETS'], [`DOWN + ${X} IN THE AIR`, 'GROUND POUND'], ['DOWN WHILE RUNNING', 'ROLL. GAINS SPEED DOWNHILL'], [`DOWN + ${p || touch ? J : 'JUMP'}, THEN RELEASE`, `SPIN DASH. TAP ${p || touch ? J : 'JUMP'} TO CHARGE`], ['PRESS INTO A WALL', 'WALL SLIDE. JUMP TO KICK OFF'], ['LAND ON A RAIL', 'GRIND. HOLD DOWN FOR SPEED'], ['HOVERBOARD', `${X} SPINS. JUMP AGAIN IN THE AIR FOR A TRICK`], touch ? ['BUTTON AT THE TOP RIGHT', 'PAUSE'] : p ? [p[4], 'PAUSE AND RESUME'] : ['ESC / M', 'PAUSE / MUTE']];
   rows.forEach(([a, b], i) => { text(ctx, a, 238, 56 + i * 21, '#9af4ff', { align: 1 }); text(ctx, b, 256, 56 + i * 21, '#ffffff'); });
-  text(ctx, p ? 'PRESS A KEY TO SEE THE KEYBOARD CONTROLS' : 'PRESS A BUTTON ON A GAMEPAD TO SEE ITS CONTROLS', W / 2, 290, '#b3add9', { align: 0.5 });
+  text(ctx, touch ? 'THE STICK IS WHEREVER YOUR LEFT THUMB COMES DOWN' : p ? 'PRESS A KEY TO SEE THE KEYBOARD CONTROLS' : 'PRESS A BUTTON ON A GAMEPAD TO SEE ITS CONTROLS', W / 2, 290, '#b3add9', { align: 0.5 });
   menu(ctx, app, W / 2, 309, 20); foot(ctx, app, '{BACK}: BACK');
 }
 

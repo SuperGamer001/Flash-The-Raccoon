@@ -5,6 +5,7 @@ import { Problem, COLORS, NAME_KEYS, CODE_KEYS, NAME_MAX, CODE_LENGTH, cleanName
 import { Session } from './session.js';
 import { take, pack, same } from './snapshot.js';
 import { AWAY } from './rivals.js';
+import { PADS } from '../core/hints.js';
 
 export const KEYS_WIDE = 10; // letters in one row of the screen keyboard
 const KEEP = 'ftr-online'; // where the pass lies. Apart from the save, so erasing that does not make you somebody new
@@ -47,7 +48,7 @@ export class Online {
       case 'online': if (!this.server) return [back];
         return [['NAME', () => this.type('name'), null, false, this.name || 'CHOOSE ONE'], ['COLOR', () => this.tint(1), (d) => this.tint(d), false, tint(this.color)],
           ['CREATE A ROOM', () => this.named(() => this.enter(null))], ['JOIN A ROOM', () => this.named(() => this.type('code'))], back];
-      case 'typing': return [...this.typing.keys].map((c) => [c, () => this.letter(c)]).concat([['DELETE', () => this.erase()], ['DONE', () => this.done()]]);
+      case 'typing': return [...this.typing.keys].map((c) => [c, () => this.letter(c)]).concat([this.typing.text ? ['DELETE', () => this.erase()] : ['BACK', () => a.goBack()], ['DONE', () => this.done()]]);
       case 'lobby': { const color = ['COLOR', () => this.tint(1), (d) => this.tint(d), false, tint(this.wish.color ?? s.self?.color ?? this.color)], out = ['LEAVE ROOM', () => this.leave()];
         return s.host ? [['LEVEL', () => this.pick(1), (d) => this.pick(d), false, this.levelName], ['START', () => this.begin()], color, ['REMOVE A PLAYER', () => a.go('kick'), null, this.room.players.length < 2], out] : [color, out]; }
       case 'kick': return [...this.room.players.filter((p) => p.id !== s.me).map((p) => [p.name, () => { a.go('lobby', 3); this.run('ONE MOMENT', () => s.kick(p.id)); }]), back];
@@ -84,7 +85,7 @@ export class Online {
   back() {
     const a = this.app;
     if (a.screen === 'online') { a.go('title', a.titleRow('PLAY WITH FRIENDS')); return true; }
-    if (a.screen === 'typing') { if (a.input.device !== 'keys' && this.typing.text) this.erase(); else a.go('online', this.typing.kind === 'code' ? 3 : 0); return true; }
+    if (a.screen === 'typing') { if (PADS[a.input.device] && this.typing.text) this.erase(); else a.go('online', this.typing.kind === 'code' ? 3 : 0); return true; }
     if (a.screen === 'kick') { a.go('lobby', 3); return true; }
     if (a.screen === 'lobby' || a.screen === 'results') { a.menu = a.items.length - 1; return true; } // never leave a room by accident
     return false;
@@ -130,15 +131,15 @@ export class Online {
   // ---- while playing ------------------------------------------------------------------
 
   /** Frames since the start on the clock everybody shares. Negative while the countdown runs. */
-  get clock() { const r = this.room?.round; return r ? Math.floor(((this.session.now() - r.startAt) * 60) / 1000) : 0; }
+  get clock() { return Math.floor(this.session.frames); }
   get waiting() { return this.live && !this.app.world.frame && this.clock < 0; }
   /** After every step of the world. */
   step(w) {
-    const s = this.session, r = this.room?.round; if (!r) return; const p = w.player, f = w.frame; s.rivals.step();
+    const s = this.session, r = this.room?.round; if (!r) return; const p = w.player, f = w.frame; s.rivals.step(w.col);
     if (!w.finished && Math.abs(this.clock - w.time) > 20) w.time = Math.max(0, this.clock); // a slow computer or a hidden tab does not stop the clock
     if (f % SAMPLE_EVERY === 0 && w.finished < 150) {
       const a = take(p, f), old = this.last; if (!same(old, a)) { if (old && old[0] < f - SAMPLE_EVERY) this.mine.push([f - SAMPLE_EVERY, ...old.slice(1)]); this.mine.push(a); this.last = a; } else if (f - this.sent >= 60 && !this.mine.length) { this.mine.push(a); this.last = a; } // standing still is told once a second
-      if (this.mine.length && f - this.sent >= sendEvery(this.room.players.length)) { s.send(pack(r.n, this.mine.splice(0).slice(-20))); this.sent = f; }
+      if (this.mine.length && f - this.sent >= sendEvery(this.room.players.length)) { s.send(pack(r.n, this.mine.splice(0).slice(-20), s.frames)); this.sent = f; }
     }
     if (w.finished && !this.arrived) { this.arrived = true; if (this.app.devLog.some((d) => d.type !== 'respawn')) this.say('NOT COUNTED: DEV TOOLS WERE USED'); else this.report(r.n, w.time); }
   }

@@ -7,7 +7,7 @@ import { COLORS, MAX_PLAYERS } from '../net/protocol.js';
 import { KEYS_WIDE } from '../net/online.js';
 import { text, UI_W as W, UI_H as H } from './text.js';
 import { clock } from '../game/save.js';
-import { lerp } from '../core/math.js';
+import { lerp, clamp } from '../core/math.js';
 import { page, backRow, foot, buttons, NAV, SH } from './screens.js';
 
 const U = W / VIEW_W;
@@ -17,7 +17,7 @@ const dyeOf = (hex) => (hex === '#ffffff' ? null : hex);
 /** Give a rival's pose the shape of a player, as far as drawing goes. */
 function puppet(r, id, q, t) {
   const all = (r.puppets ??= new Map()); let p = all.get(id); if (!p) all.set(id, (p = { anim: new Animator(r.animData), invuln: 0, slash: 0, board: false, hang: null }));
-  const def = r.animData.states[q.state] ?? r.animData.states.idle; p.anim.state = q.state; p.anim.anim = def.anim; p.anim.i = Math.min(q.i, p.anim.def.frames.length - 1);
+  const def = r.animData.states[q.state] ?? r.animData.states.idle; p.anim.state = q.state; p.anim.anim = def.anim; p.anim.i = Math.min(q.i, p.anim.def.frames.length - 1); p.anim.t = 0; p.anim.advance(q.since * (def.rate ? clamp(Math.hypot(q.vx, q.vy) / def.rate, 0.35, 4) : 1)); // the picture moves on too until the next message
   return Object.assign(p, { x: q.x, y: q.y, px: q.px, py: q.py, vx: q.vx, gsp: q.vx, hr: q.hr, visAngle: q.angle, facing: q.left ? -1 : 1, grav: q.up ? -1 : 1, grounded: q.grounded, mode: q.hidden ? 'held' : q.grind ? 'grind' : q.out ? 'dead' : 'free', steed: q.steed, sled: q.sled, drift: q.drift ? 1 : 0, shield: q.shield, stun: q.stun ? 1 : 0, overdrive: q.overdrive ? 540 - (t % 360) : 0 });
 }
 
@@ -71,7 +71,7 @@ function model(app, r, ctx, x, feet, hex, state = 'idle', t = r.t) { const d = a
 export function drawOnline(app, r) {
   const o = app.online, ctx = page(app, r, 'dawn', 'PLAY WITH FRIENDS');
   if (!o.server) {
-    (o.mixedUp ? ['THE ADDRESS IN DATA/ONLINE.JSON BELONGS TO ABLY.', '', 'IT HAS TO BE THE ONE OF YOUR OWN SERVER,', 'WHICH "NPM RUN DEPLOY" PRINTS. IT ENDS IN WORKERS.DEV'] : ['ONLINE PLAY IS NOT SET UP IN THIS COPY OF THE GAME.', '', 'IT NEEDS THE ADDRESS OF YOUR OWN SERVER IN DATA/ONLINE.JSON.', 'THE README SAYS HOW TO START ONE.']).forEach((l, i) => text(ctx, l, W / 2, 130 + i * 16, '#ffffff', { align: 0.5, shadow: SH })); backRow(app, ctx, 0, 280); foot(ctx, app, NAV); return;
+    ['PLAYING WITH FRIENDS DOES NOT WORK IN THIS COPY OF THE GAME.', '', ...(app.devMode ? [o.mixedUp ? 'THE ADDRESS IN DATA/ONLINE.JSON BELONGS TO ABLY, NOT TO THE SERVER.' : 'DATA/ONLINE.JSON HAS NO ADDRESS OF A SERVER.', 'SEE SERVER/README.MD'] : ['GET THE NEWEST VERSION AND TRY AGAIN.'])].forEach((l, i) => text(ctx, l, W / 2, 130 + i * 16, '#ffffff', { align: 0.5, shadow: SH })); backRow(app, ctx, 0, 280); foot(ctx, app, NAV); return;
   }
   const hex = COLORS[o.color].hex; ctx.fillStyle = '#141030a8'; ctx.fillRect(84, 84, 150, 164); ctx.fillStyle = hex; ctx.fillRect(84, 84, 150, 3); ctx.fillRect(84, 245, 150, 3); model(app, r, ctx, 159, 206, hex, 'run'); text(ctx, o.name || '?', 159, 222, hex, { align: 0.5, scale: 2, shadow: SH });
   list(app, ctx, 262, 98, 294, 31); text(ctx, `UP TO ${MAX_PLAYERS} PLAYERS RUN THROUGH THE SAME LEVEL`, W / 2, 272, '#b3add9', { align: 0.5, shadow: SH }); say(app, ctx, 296);
@@ -83,8 +83,8 @@ export function drawTyping(app, r) {
   const { kind, keys, max, text: word } = app.online.typing, code = kind === 'code', ctx = page(app, r, 'dawn', code ? 'JOIN A ROOM' : 'YOUR NAME'), n = keys.length, k = 34, x0 = (W - KEYS_WIDE * k) / 2, y0 = 126, last = Math.floor((n - 1) / KEYS_WIDE);
   const w = 26, left = (W - max * w) / 2; for (let i = 0; i < max; i++) { const x = left + i * w, here = i === word.length; ctx.fillStyle = '#141030d0'; ctx.fillRect(x + 1, 62, w - 3, 34); ctx.fillStyle = here && r.t % 40 < 24 ? '#ffe81a' : '#6d659a'; ctx.fillRect(x + 1, 94, w - 3, 2); if (word[i]) text(ctx, word[i], x + w / 2 - 0.5, 69, '#ffffff', { align: 0.5, scale: 3 }); }
   [...keys].forEach((c, i) => { const x = x0 + (i % KEYS_WIDE) * k, y = y0 + Math.floor(i / KEYS_WIDE) * 30, on = i === app.menu; app.hit(i, x, y, k, 30); ctx.fillStyle = on ? '#ffe81a' : '#141030c0'; ctx.fillRect(x + 2, y + 2, k - 4, 26); text(ctx, c === ' ' ? 'SPC' : c, x + k / 2, y + (c === ' ' ? 12 : 8), on ? '#141030' : '#ffffff', { align: 0.5, scale: c === ' ' ? 1 : 2 }); });
-  ['DELETE', 'DONE'].forEach((l, j) => { const i = n + j, x = x0 + j * KEYS_WIDE * k / 2, y = y0 + (last + 1) * 30 + 4, on = i === app.menu, bw = KEYS_WIDE * k / 2; app.hit(i, x, y, bw, 28); ctx.fillStyle = on ? '#ffe81a' : '#141030c0'; ctx.fillRect(x + 2, y, bw - 4, 26); text(ctx, l, x + bw / 2, y + 6, on ? '#141030' : j ? '#8dffb0' : '#ffffff', { align: 0.5, scale: 2 }); });
-  say(app, ctx, 106); foot(ctx, app, app.input.device === 'keys' ? `TYPE ${code ? 'THE CODE YOUR FRIEND SEES' : 'YOUR NAME'}   ENTER: DONE   ESC: BACK` : '{OK}: SELECT   {BACK}: DELETE');
+  [word ? 'DELETE' : 'BACK', 'DONE'].forEach((l, j) => { const i = n + j, x = x0 + j * KEYS_WIDE * k / 2, y = y0 + (last + 1) * 30 + 4, on = i === app.menu, bw = KEYS_WIDE * k / 2; app.hit(i, x, y, bw, 28); ctx.fillStyle = on ? '#ffe81a' : '#141030c0'; ctx.fillRect(x + 2, y, bw - 4, 26); text(ctx, l, x + bw / 2, y + 6, on ? '#141030' : j ? '#8dffb0' : '#ffffff', { align: 0.5, scale: 2 }); });
+  say(app, ctx, 106); foot(ctx, app, app.input.device === 'touch' ? `TAP ${code ? 'THE CODE YOUR FRIEND SEES' : 'YOUR NAME'}` : app.input.device === 'keys' ? `TYPE ${code ? 'THE CODE YOUR FRIEND SEES' : 'YOUR NAME'}   ENTER: DONE   ESC: BACK` : '{OK}: SELECT   {BACK}: DELETE');
 }
 
 export function drawLobby(app, r) {

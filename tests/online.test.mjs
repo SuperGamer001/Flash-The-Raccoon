@@ -10,6 +10,9 @@ import { channelsOf, sendEvery, hashLevel, cleanName, cleanCode, freeColor, read
 import { take, read, pack, unpack, same } from '../src/net/snapshot.js';
 import { Rivals } from '../src/net/rivals.js';
 import { World } from '../src/game/world.js';
+import { withoutCorruption } from '../src/game/level.js';
+import { Rng } from '../src/core/math.js';
+import { Bot } from '../tools/bot.mjs';
 import { BTN } from '../src/core/input.js';
 
 const Ably = (() => { // the browser file, loaded the way a script tag does it
@@ -50,19 +53,37 @@ test('nonsense from another player is thrown away', () => {
   const good = [10, 100, 200, 0, 0, 0, 29, 'run', 1, 2]; assert.ok(read(good)); const bad = (i, v) => { const a = [...good]; a[i] = v; return a; };
   for (const a of [null, {}, [], 'x', good.slice(1), bad(0, -1), bad(1, NaN), bad(1, 1e9), bad(1, '5'), bad(3, 99999), bad(6, 1000), bad(7, 'constructor'), bad(7, '__proto__'), bad(8, 1.5), bad(9, 1e6)]) assert.equal(read(a), null, JSON.stringify(a));
   assert.equal(unpack({ n: 1, s: [good, good] }), null, 'time has to move on'); assert.equal(unpack({ n: 1, s: [] }), null); assert.equal(unpack({ n: 1, s: new Array(500).fill(good) }), null); assert.equal(unpack({ n: 'x', s: [good] }), null);
-  const r = new Rivals(); r.reset(2, 6); assert.equal(r.add('a', { n: 1, s: [good] }), false, 'from another round'); assert.equal(r.add('a', { n: 2, s: [good] }), true); assert.equal(r.add('a', { n: 2, s: [bad(0, 9)] }), false, 'from the past');
+  const r = new Rivals(); r.reset(2); assert.equal(r.add('a', { n: 1, s: [good] }), false, 'from another round'); assert.equal(r.add('a', { n: 2, s: [good] }), true); assert.equal(r.add('a', { n: 2, s: [bad(0, 9)] }), false, 'from the past');
   assert.equal(readRoom({ code: 'ABC234' }), null); assert.equal(readRoom(null), null);
 });
 
-test('rivals move smoothly although their messages come in lumps and late', () => {
-  const r = new Rivals(); r.reset(1, 12); const speed = 14; let worst = 0, seen = 0, prev = null;
+test('rivals are shown where they are now, and move smoothly', () => {
+  const r = new Rivals(); r.reset(1); const speed = 14; let worst = 0, seen = 0, prev = null;
   for (let f = 0; f < 900; f++) {
     const late = (Math.floor(f / 12) * 7) % 5; // every message has a different way behind it
-    if (f % 12 === late) { const from = f - late, s = []; for (let k = from - 9; k <= from; k += 3) if (k >= 0) s.push([k, k * speed, 500, speed * 10, 0, 0, 29, 'run', 0, 2]); if (s.length) r.add('a', pack(1, s)); }
-    if (r.map.size) r.step(); const q = r.get('a'); if (q && f > 120) { if (prev !== null) { worst = Math.max(worst, Math.abs(q.x - prev - speed)); seen++; } prev = q.x; assert.ok(q.x > f * speed - 45 * speed && q.x <= f * speed, `not too far behind at ${f}`); }
+    if (f % 12 === late) { const from = f - late, s = []; for (let k = from - 9; k <= from; k += 3) if (k >= 0) s.push([k, k * speed, 500, speed * 10, 0, 0, 29, 'run', 0, 2]); if (s.length) r.add('a', pack(1, s, from), f); }
+    if (r.map.size) r.step(); const q = r.get('a'); if (q && f > 120) { if (prev !== null) { worst = Math.max(worst, Math.abs(q.x - prev - speed)); seen++; } prev = q.x; assert.ok(Math.abs(q.x - f * speed) < 1.6 * speed, `${Math.round(q.x - f * speed)} px off at ${f}`); }
   }
   assert.ok(seen > 700); assert.ok(worst < speed * 0.45, `the worst step was ${worst.toFixed(1)} px off`);
-  const w = new Rivals(); w.reset(1, 6); w.add('b', pack(1, [[0, 0, 0, 0, 0, 0, 29, 'run', 0, 2], [3, 9000, 0, 0, 0, 0, 29, 'run', 0, 2]])); for (let i = 0; i < 40; i++) { w.step(); const q = w.get('b'); assert.ok(q.x === 0 || q.x === 9000, 'a warp is not a flight across the level'); assert.ok(Math.abs(q.x - q.px) <= 90); }
+  const w = new Rivals(); w.reset(1); w.add('b', pack(1, [[0, 0, 0, 0, 0, 0, 29, 'run', 0, 2], [3, 9000, 0, 0, 0, 0, 29, 'run', 0, 2]])); for (let i = 0; i < 40; i++) { w.step(); const q = w.get('b'); assert.ok(q.x === 0 || q.x === 9000, 'a warp is not a flight across the level'); assert.ok(Math.abs(q.x - q.px) <= 90); }
+  const gone = new Rivals(); gone.reset(1); gone.add('c', pack(1, [[3, 0, 0, 200, 0, 0, 29, 'run', 0, 2]])); for (let i = 0; i < 200; i++) gone.step(); const at = gone.get('c').x; gone.step(); assert.ok(at < 700 && Math.abs(gone.get('c').x - at) < 0.1, 'who falls silent comes to rest');
+  const silly = new Rivals(); silly.reset(1); for (const t of [1e300, -1e300, NaN, 'x', null]) { silly.add('d', { n: 1, s: [[9 + silly.map.size, 50, 0, 0, 0, 0, 29, 'run', 0, 2]], t }, 100); silly.step(); assert.equal(silly.get('d').x, 50, String(t)); }
+});
+
+/** The bot runs through a level, its moves go over a line, and somebody else watches. How far off is what they see, in px? */
+function watched(file, { every, way, wobble, says = true }) {
+  const w = new World(withoutCorruption(json('data/levels/' + file)), { physics: json('data/physics.json'), animations: json('data/animations.json'), seed: 1, realTime: true }), bot = new Bot(1), rng = new Rng(7), r = new Rivals(), post = [], off = []; let mine = [], sent = 0, due = 0; r.reset(1);
+  while (w.frame < 2400 && !w.finished) {
+    w.step(bot.think(w)); const f = w.frame, p = w.player; if (f % 3 === 0) { mine.push(take(p, f)); if (f - sent >= every) { due = Math.max(due, f + way + rng.next() * wobble); post.push([due, pack(1, mine.splice(0), says ? f : undefined)]); sent = f; } }
+    while (post.length && post[0][0] <= f) r.add('a', post.shift()[1], f - 1); if (r.map.size) r.step(w.col); const q = r.get('a'); if (q && f > 200) off.push(Math.hypot(q.x - p.x, q.y - p.y));
+  }
+  off.sort((a, b) => a - b); return { usual: off[off.length >> 1], bad: off[Math.floor(off.length * 0.9)] };
+}
+test('a race is fair to look at: friends are seen where they really are', () => {
+  for (const file of ['level1.json', 'level4.json']) {
+    const near = watched(file, { every: sendEvery(2), way: 3, wobble: 1 }), full = watched(file, { every: sendEvery(8), way: 6, wobble: 3 }), before = watched(file, { every: sendEvery(2), way: 3, wobble: 1, says: false });
+    assert.ok(near.usual < 20 && near.bad < 60, `${file}, two players: ${JSON.stringify(near)}`); assert.ok(full.usual < 40 && full.bad < 130, `${file}, a full room far away: ${JSON.stringify(full)}`); assert.ok(before.usual < 45, `${file}, with somebody on version 0.2.0: ${JSON.stringify(before)}`);
+  }
 });
 
 test('two players meet, play a round and see each other', () => online(async ({ srv, join }) => {

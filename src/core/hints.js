@@ -17,14 +17,17 @@ export function padKind(id = '') {
 /** Which face button says yes in a menu, and which goes back. On a Nintendo pad A is on the right. */
 export const menuButtons = (kind) => (kind === 'nintendo' ? { ok: 1, back: 0 } : { ok: 0, back: 1 });
 
-/** The words that {TOKENS} in a sign or a menu stand for. device is 'keys' or a kind of pad. */
+/** The words that {TOKENS} in a sign or a menu stand for. device is 'keys', 'touch' or a kind of pad. */
 export function words(device) {
+  if (device === 'touch') return { MOVE: 'STICK', JUMP: 'A', ATTACK: 'B', OK: 'TAP', BACK: 'BACK', PAUSE: 'PAUSE' };
   const p = PADS[device];
   if (!p) return { MOVE: 'ARROWS', JUMP: 'SPACE', ATTACK: 'X', OK: 'ENTER', BACK: 'ESC', PAUSE: 'ESC' };
   const { ok, back } = menuButtons(device);
   return { MOVE: 'STICK', JUMP: p[ok], ATTACK: p[2], OK: p[ok], BACK: p[back], PAUSE: p[4] };
 }
 export const TOKENS = Object.keys(words('keys'));
+/** The bottom line of a menu for fingers: a tap does it, and BACK is a row like any other. */
+export const tapped = (s) => s.split('   ').filter((t) => !/^\{(BACK|PAUSE)\}/.test(t)).join('   ').replace('LEFT AND RIGHT', '{OK}');
 export const fill = (s, device) => { const w = words(device); return String(s).replace(/\{(\w+)\}/g, (all, k) => w[k.toUpperCase()] ?? all); };
 
 /** The key that goes with letters for shortcuts: Command on a Mac, Ctrl everywhere else. */
