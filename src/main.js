@@ -8,7 +8,10 @@ import { toolNumber } from './core/hints.js';
 import { VIEW_W, VIEW_H } from './game/camera.js';
 import { UI_W, UI_H } from './render/text.js';
 import { readSave, eraseProgress, Run } from './game/save.js';
-import { drawTitle, drawPause, drawResults, drawControls, drawChallenge, drawTag, drawLevels, drawOptions, drawReset } from './render/screens.js';
+import { drawTitle, drawPause, drawResults, drawControls, drawChallenge, drawLevels, drawOptions, drawReset } from './render/screens.js';
+import { drawSetup, drawTally } from './render/match-draw.js';
+import { GAMES, ORDER, SKILLS } from './modes/games.js';
+import { Versus } from './modes/versus.js';
 import { Splash } from './render/splash.js';
 import { drawOnline, drawTyping, drawLobby, drawKick, drawStandings } from './render/online-draw.js';
 import { Online, serverFor, isAbly } from './net/online.js';
@@ -31,7 +34,7 @@ class App {
     this.devMode = !!window.ftr?.dev; this.version = window.ftr?.version || document.querySelector('meta[name=version]')?.content;
     // dev mode: npm run dev
     this.hits = []; this.press = null; this.nudge = 0; // what the mouse can press on the current menu
-    this.settings = readSave(localStorage.getItem('ftr')); this.mode = null; this.run = null; // mode: 'campaign', 'attack', 'online' (with friends), or null for anything started from a tool
+    this.settings = readSave(localStorage.getItem('ftr')); this.mode = null; this.run = null; // mode: 'campaign', 'attack', 'versus' (against the computer), 'online' (with friends), or null for anything started from a tool
   }
 
   async boot() {
@@ -56,6 +59,7 @@ class App {
     document.addEventListener('visibilitychange', () => { const away = document.hidden; if (this.input.device !== 'touch' || this.manual) return; if (away && this.mode !== 'online') this.pause(); this.audio.sleep(away); }); // another app, or the screen went dark
     if (!window.ftr) this.guardBack();
     const c = this.canvas; c.onpointermove = (e) => this.pointerMove(e); c.onpointerdown = (e) => this.pointerDown(e); c.onpointerup = (e) => this.pointerUp(e); c.onpointercancel = () => { this.press = null; };
+    this.cue = (name, w = null, x = null, y = 0) => { if (this.screen === 'play') this.audio.play(name, w ? { x, y } : {}); };
     this.toTitle();
     const mode = window.ftr?.mode;
     if (!this.manual && (mode ?? 'game') === 'game' && !sessionStorage.getItem('intro')) this.intro(); // once per start, not on every F5
@@ -91,8 +95,8 @@ class App {
     this.begin();
   }
   begin() {
-    const { level, start, seed } = this.session, attack = this.mode === 'attack', online = this.mode === 'online';
-    this.world = new World(GLITCH_FREE.has(this.mode) ? withoutCorruption(level) : level, { physics: online ? JSON.parse(this.stock) : this.physics, animations: this.animations, start, seed, realTime: attack || online }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
+    const { level, start, seed } = this.session, attack = this.mode === 'attack', online = this.mode === 'online'; this.versus = this.mode === 'versus' ? this.match(level) : null;
+    this.world = this.versus?.world ?? new World(GLITCH_FREE.has(this.mode) ? withoutCorruption(level) : level, { physics: online ? JSON.parse(this.stock) : this.physics, animations: this.animations, start, seed, realTime: attack || online }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
     this.renderer.setLevel(this.world.level); this.renderer.warm();
     for (const s of new Set([...Audio.songsIn(this.world.level), ...this.world.entities.map((e) => e.song).filter(Boolean)])) this.audio.prepare(s);
     this.inputs = []; this.devLog = []; this.tuned = false; this.slowed = false;
@@ -100,12 +104,16 @@ class App {
   }
   /** Play a campaign level by its place in data/campaign.json. The campaign starts at 0 and goes on from there; time attack takes any open level. */
   async playLevel(i, mode = 'campaign') { if (!this.unlocked(i)) return; const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file, mode }); }
+  /** A game of challenge mode, with the settings of its page. */
+  async playGame() { const g = this.game, i = this.raceLevel, file = GAMES[g].arena ?? this.campaign[i].file; if (!GAMES[g].arena && !this.unlocked(i)) return; this.turn = Math.floor(Math.random() * 8); this.start(await json((GAMES[g].arena ? 'data/arenas/' : 'data/levels/') + file), { name: file, mode: 'versus' }); }
+  match(level) { const s = this.settings, whole = (v, a, b) => Math.max(a, Math.min(b, Math.round(v))); return new Versus({ game: this.game, level, physics: JSON.parse(this.stock), animations: this.animations, foes: whole(s.foes, 1, 7), squad: whole(s.squad, 1, 4), skill: whole(s.skill, 0, 2), seek: [null, false, true][whole(s.seek, 0, 2)], seed: this.manual ? 1 : (Math.random() * 1e9) | 0, turn: ++this.turn, cue: this.cue }); }
+  setup(game) { this.game = game; this.raceLevel ??= 0; this.go('setup'); this.menu = this.items.findIndex((r) => r[0] === 'START'); }
   /** A level opens once the one before it has been finished. In dev mode every level is open. */
   beaten(i) { return i < 0 || !!this.settings.best[this.campaign[i].file]; }
   unlocked(i) { return this.devMode || this.beaten(i - 1); }
-  get campaignIndex() { return this.fromTool || this.mode === 'attack' || this.mode === 'online' ? -1 : this.campaign.findIndex((c) => c.file === this.levelName); }
+  get campaignIndex() { return this.fromTool || ['attack', 'versus', 'online'].includes(this.mode) ? -1 : this.campaign.findIndex((c) => c.file === this.levelName); }
   toTitle(screen = 'title') {
-    this.screen = screen; this.menu = 0; this.world = null; this.run = null; this.mode = null; this.audio.song('title');
+    this.screen = screen; this.menu = 0; this.world = null; this.run = null; this.versus = null; this.mode = null; this.audio.song('title');
     this.renderer.setLevel({ zones: [{ x: 0, theme: 'haven', corruption: 0 }], terrain: [], loops: [], rails: [], entities: [], decor: [] });
   }
   /** The studio logos, then the title. A key, a click or a gamepad button skips to the next one. */
@@ -187,7 +195,7 @@ class App {
     if (this.screen === 'pause') { if (this.fromTool) this.leave(); else this.resume(); }
     else if (this.screen === 'options') this.back();
     else if (this.screen === 'reset') this.toOptions();
-    else if (this.screen === 'levels' || this.screen === 'tag') this.go('challenge', this.screen === 'tag' ? 1 : 0);
+    else if (this.screen === 'levels' || this.screen === 'setup') this.go('challenge', this.screen === 'setup' ? 1 + ORDER.indexOf(this.game) : 0);
     else if (this.screen === 'challenge' || this.screen === 'controls') this.go('title', this.titleRow(this.screen === 'challenge' ? 'CHALLENGE MODE' : 'CONTROLS'));
     else if (this.screen === 'results') this.leave();
     else return;
@@ -254,14 +262,14 @@ class App {
       this.stepOnce = false; const play = this.screen === 'play'; if (!play) mask = 0;
       if (this.online.waiting) { this.online.session.rivals.step(); if (play) return; }
       else {
-      this.inputs.push(mask); this.world.step(mask); this.run?.step(this.world); if (live) this.online.step(this.world); this.renderer.fx.consume(this.world);
+      if (live) mask = this.online.gate(mask); this.inputs.push(mask); if (this.versus) { this.versus.step(mask); if (this.versus.waiting) return; } else this.world.step(mask); this.run?.step(this.world); if (live) this.online.step(this.world); this.renderer.fx.consume(this.world);
       this.audio.consume(this.world); if (play) this.audio.follow(this.world, { rain: this.renderer.wet }); if (this.renderer.thunder > 0 && --this.renderer.thunder === 0) this.audio.play('thunder', { gain: 0.8 });
-      if (this.world.finished > 235) this.showResults();
+      if (this.versus ? this.versus.done : this.online.done && live || this.world.finished > 235) this.showResults();
       if (this.overlay && this.t % 6 === 0) this.panel.refresh();
       }
       if (play) return;
     }
-    this.pad.feed(press);
+    this.pad.feed(press); if (this.screen === 'results' && this.versus && !this.versus.state) this.versus.step(0); // the others are still running
     if (this.screen === 'splash') {
       const s = this.splash, was = s.leaving, done = s.step(this.skip || this.pad.pressed(BTN.JUMP) || this.pad.pressed(BTN.ACTION)); this.skip = false;
       if (s.leaving && !was) this.audio.song('title');
@@ -277,13 +285,14 @@ class App {
       move ||= x;
     }
     const items = this.items; if (!items) return;
+    if (this.screen === 'challenge' && (move || x)) move = grid(this.menu, x, move, items.length);
     if (move) { this.menu = (this.menu + move + items.length) % items.length; this.audio.play('move'); }
     const adjust = items[this.menu][2];
     if (adjust && x) { adjust(x); this.applySettings(); this.audio.play('move'); } else if (ok) this.choose();
   }
 
   showResults() {
-    if (this.mode === 'online') { this.screen = 'results'; this.resultT = 100; this.menu = 0; this.input.clear(); return; }
+    if (this.mode === 'online' || this.versus) { this.screen = 'results'; this.resultT = 100; this.menu = 0; this.input.clear(); return; }
     const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null, cheats = this.devLog.some((d) => d.type !== 'respawn'); this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
     if (this.run) { this.newBest = false; this.opened = null; const r = (this.result = this.run.finish(this.world, !cheats && !this.tuned && !this.slowed && JSON.stringify(this.physics) === this.stock)); if (r.better) { this.settings.times[k] = r.record; this.applySettings(); } return; }
     this.newBest = !this.fromTool && !cheats && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
@@ -305,8 +314,10 @@ class App {
     if (['online', 'typing', 'lobby', 'kick'].includes(this.screen) || (this.mode === 'online' && ['pause', 'results'].includes(this.screen))) return this.online.rows(this.screen);
     switch (this.screen) {
       case 'splash': case 'title': return [['CAMPAIGN', () => this.playLevel(0)], ['CHALLENGE MODE', go('challenge')], ['PLAY WITH FRIENDS', go('online')], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ...(window.ftr ? [['QUIT', () => window.ftr.quit()]] : [])]; // a website cannot close itself
-      case 'challenge': return [['TIME ATTACK', go('levels')], ['TAG', go('tag')], ['BACK', () => this.goBack()]];
-      case 'tag': return [['BACK', () => this.goBack()]];
+      case 'challenge': return [['TIME ATTACK', go('levels')], ...ORDER.map((g) => [GAMES[g].name, () => this.setup(g)]), ['BACK', () => this.goBack()]];
+      case 'setup': {
+        const G = GAMES[this.game], turn = (k, lo, n) => (d) => { s[k] = lo + (((Math.round(s[k]) - lo + d) % n) + n) % n; }, row = (label, k, lo, n, word) => [label, () => { turn(k, lo, n)(1); this.applySettings(); }, turn(k, lo, n), false, word(s[k])], next = (d) => { const n = this.campaign.length; do this.raceLevel = (this.raceLevel + d + n) % n; while (!this.unlocked(this.raceLevel)); };
+        return [...(G.arena ? [] : [['LEVEL', () => next(1), next, false, this.campaign[this.raceLevel].level.name]]), G.teams ? row('TEAM SIZE', 'squad', 1, 4, (v) => `${v} ON ${v}`) : row('OPPONENTS', 'foes', 1, 7, String), ...(this.game === 'hide' ? [row('YOU BEGIN AS', 'seek', 0, 3, (v) => ['BY TURNS', 'HIDER', 'SEEKER'][v])] : []), row('SKILL', 'skill', 0, 3, (v) => SKILLS[v]), ['START', () => this.playGame()], ['BACK', () => this.goBack()]]; }
       case 'levels': return [...this.campaign.map((c, i) => [c.level.name, () => this.playLevel(i, 'attack'), null, !this.unlocked(i)]), ['BACK', () => this.goBack()]];
       case 'controls': return [['BACK', () => this.goBack()]];
       case 'options': return [
@@ -315,19 +326,21 @@ class App {
         flip('SKY LIGHTING', 'light', 'THE GROUND AND FLASH TAKE ON THE COLORS OF THE SKY'), flip('GLITCH EFFECTS', 'glitch', 'FLICKER AND TORN LINES WHERE THE CORRUPTION IS STRONG'),
         ['RESET MY SAVED DATA', () => this.askReset(1), null, false, '', 'ERASES YOUR PROGRESS. ASKS TWICE BEFORE IT DOES'], ['BACK', () => this.back()]];
       case 'reset': { const no = ['NO, KEEP MY DATA', () => this.toOptions()]; return this.resetStep === 1 ? [no, ['YES, RESET IT', () => this.askReset(2)]] : [['YES, ERASE IT ALL', () => this.eraseSave()], no]; }
-      case 'pause': return [['RESUME', () => this.resume()], ['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }], [this.run ? 'RESTART RUN' : 'RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
-      case 'results': if (this.run) return [['TRY AGAIN', () => this.begin()], ['CHOOSE LEVEL', () => { const i = this.campaign.findIndex((c) => c.file === this.levelName); this.toTitle('levels'); this.menu = Math.max(0, i); }], ['QUIT TO TITLE', () => this.leave()]]; else { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['QUIT TO TITLE', () => this.leave()]]; }
+      case 'pause': return [['RESUME', () => this.resume()], ...(this.versus?.state ? [] : [['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }]]), [this.versus ? 'START AGAIN' : this.run ? 'RESTART RUN' : 'RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
+      case 'results': if (this.versus) return [['PLAY AGAIN', () => this.begin()], ['CHANGE THE GAME', () => { const g = this.game; this.toTitle('setup'); this.setup(g); }], ['QUIT TO TITLE', () => this.leave()]]; if (this.run) return [['TRY AGAIN', () => this.begin()], ['CHOOSE LEVEL', () => { const i = this.campaign.findIndex((c) => c.file === this.levelName); this.toTitle('levels'); this.menu = Math.max(0, i); }], ['QUIT TO TITLE', () => this.leave()]]; else { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['QUIT TO TITLE', () => this.leave()]]; }
     }
     return null;
   }
 
+  /** Whoever knows about the other players: a round with friends, or one against the computer. */
+  get party() { return this.versus ?? (this.online.live ? this.online : null); }
   draw(alpha) { if (this.input.device !== this.fitFor) this.fit(); this.touch.show(this.input.device === 'touch', this.screen === 'play'); this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
   paint(alpha, r) {
     if (this.splash) { r.begin(); if (this.splash.leaving) drawTitle(this, r); this.splash.draw(r.ui); return; }
-    const page = { levels: drawLevels, challenge: drawChallenge, tag: drawTag, online: drawOnline, typing: drawTyping, lobby: drawLobby, kick: drawKick }[this.screen]; if (page) { r.begin(); page(this, r); return; }
-    const over = { controls: drawControls, options: drawOptions, reset: drawReset, pause: drawPause, results: this.mode === 'online' ? drawStandings : drawResults }[this.screen];
+    const page = { levels: drawLevels, challenge: drawChallenge, setup: drawSetup, online: drawOnline, typing: drawTyping, lobby: drawLobby, kick: drawKick }[this.screen]; if (page) { r.begin(); page(this, r); return; }
+    const over = { controls: drawControls, options: drawOptions, reset: drawReset, pause: drawPause, results: this.mode === 'online' || this.versus ? (this.party?.arena ? drawTally : drawStandings) : drawResults }[this.screen];
     if (!this.world) { r.begin(); drawTitle(this, r); over?.(this, r); return; }
-    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play', run: this.run, online: this.online.live ? this.online.scene(this.world) : null });
+    r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play', run: this.run, online: this.party?.scene(this.world) ?? null });
     over?.(this, r);
   }
 
@@ -350,6 +363,9 @@ class App {
     return s.quiet || !p ? null : { x: Math.round(p.x), y: Math.round(p.y), state: p.anim.state, gsp: +p.gsp.toFixed(2), mode: p.mode, volts: p.volts };
   }
 }
+
+/** Two columns of cards with BACK below them: how far to move in the list. */
+function grid(at, x, y, n) { const back = n - 1; if (at === back) return y < 0 ? -1 - (x > 0 ? 0 : 1) : y > 0 ? 1 : 0; if (x) return at % 2 ? -1 : 1; const to = at + y * 2; return to < 0 ? back - at : to >= back ? back - at : y * 2; }
 
 window.game = new App();
 window.game.boot().catch((e) => { console.error(e); document.body.textContent = 'Could not start: ' + e.message; });

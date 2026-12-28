@@ -212,8 +212,9 @@ wild('chestnuts', { label: 'Falling chestnuts', group: 'Hazards', role: 'meteor'
 wild('boar', { label: 'Boar', group: 'Enemies', w: 64, h: 44, props: walkProps }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 25; this.hh = 18; this.points = 200; this.state = 'walk'; settle(this); }
   go(s) { this.state = s; this.t = 0; }
+  stagger(n) { this.go('dazed'); this.t = 90 - n; }
   update(p) {
-    this.t++; this.px = this.x; this.py = this.y; const ahead = (p.x - this.x) * this.dir > 0;
+    this.t++; this.px = this.x; this.py = this.y; if (this.reeling(p)) return; const ahead = (p.x - this.x) * this.dir > 0;
     if (this.state === 'walk') { patrol(this, 0.8); if (this.t > 40 && this.sees(p, 320, 80)) { if (!ahead) this.dir *= -1; this.go('wind'); this.w.sound('snort', this.x, this.y); } }
     else if (this.state === 'wind') { if (this.t > 34) this.go('charge'); }
     else if (this.state === 'charge') {
@@ -229,9 +230,10 @@ wild('boar', { label: 'Boar', group: 'Enemies', w: 64, h: 44, props: walkProps }
 
 wild('quillback', { label: 'Quillback', group: 'Enemies', w: 48, h: 36, props: { ...walkProps, calm: num('Calm for (frames)', 130, 20, 600, 5), up: num('Bristles for (frames)', 80, 20, 600, 5), offset: num('Offset', 0, 0, 1200, 5) } }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 20; this.hh = 14; this.points = 200; settle(this); }
+  stagger() { this.up = this.warn = false; }
   /** Quills down it is harmless to jump on. It shivers before they go up, and throws a few of them forward. */
   update(p) {
-    this.t++; this.px = this.x; this.py = this.y; const calm = this.get('calm'), k = (this.w.frame + this.get('offset')) % (calm + this.get('up')); this.up = k >= calm; this.warn = !this.up && calm - k < 30; this.homing = !this.up;
+    this.t++; this.px = this.x; this.py = this.y; if (this.reeling(p)) return; const calm = this.get('calm'), k = (this.w.frame + this.get('offset')) % (calm + this.get('up')); this.up = k >= calm; this.warn = !this.up && calm - k < 30; this.homing = !this.up;
     if (this.up || this.warn) { if (this.sees(p, 400)) this.dir = Math.sign(p.x - this.x) || this.dir; } else patrol(this, 0.7);
     if (k === calm + 6 && this.sees(p, 360)) { for (const a of [0.12, 0.5, 0.95]) this.shoot(this.dir > 0 ? -a : -Math.PI + a, 4.4, 'quill'); this.w.sound('bolt', this.x, this.y); }
     this.fight(p);

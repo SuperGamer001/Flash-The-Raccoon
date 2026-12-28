@@ -6,7 +6,9 @@ import { fill, tapped, words, menuButtons, toolKey, fullscreenKey, PADS } from '
 import { toCanvas } from './renderer.js';
 import { paintChunk, preparePieces } from './terrain.js';
 import { clock, gapText } from '../game/save.js';
-import { isWild, SHOW_LAND_INTEGRITY } from './theme-schema.js';
+import { isWild, showsIntegrity } from './theme-schema.js';
+import { GAMES, ORDER } from '../modes/games.js';
+import { icon } from './match-draw.js';
 
 export const SH = '#141030';
 let logo = null, deck = null, mixed = null;
@@ -112,22 +114,14 @@ function card(app, ctx, i, y, h) {
 }
 export function backRow(app, ctx, i, y) { const on = i === app.menu; app.hit(i, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); }
 
-const MODES = [['TIME ATTACK', 'PICK A LEVEL YOU HAVE UNLOCKED AND RACE THE CLOCK', '#8dffb0'], ['TAG', 'COMING SOON', '#ffc52e']];
+/** Two columns of cards. What the chosen one is about stands below them. */
 export function drawChallenge(app, r) {
-  const ctx = page(app, r, 'dusk', 'CHALLENGE MODE');
-  MODES.forEach(([name, line, color], i) => {
-    const on = i === app.menu, y = 84 + i * 92, x = card(app, ctx, i, y, 78), k = r.t >> 3;
-    if (i === 0) { ctx.fillStyle = color; ctx.fillRect(x + 32, y + 17, 6, 5); ctx.beginPath(); ctx.arc(x + 35, y + 42, 20, 0, 7); ctx.fill(); ctx.fillStyle = SH; ctx.beginPath(); ctx.arc(x + 35, y + 42, 16, 0, 7); ctx.fill(); const a = (r.t / 60) * Math.PI * 2 * (on ? 0.5 : 0); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + 35, y + 42); ctx.lineTo(x + 35 + Math.sin(a) * 12, y + 42 - Math.cos(a) * 12); ctx.stroke(); }
-    else for (const [dx, c] of [[24, color], [44, '#6d659a']]) { const hop = on && (k + dx) % 4 < 2 ? 3 : 0; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + dx, y + 30 - hop, 7, 0, 7); ctx.fill(); ctx.fillRect(x + dx - 7, y + 39 - hop, 14, 18); }
-    text(ctx, name, x + 76, y + 20, on ? '#ffe81a' : '#ffffff', { scale: 3, shadow: SH }); text(ctx, line, x + 76, y + 53, i ? color : '#b3add9');
+  const ctx = page(app, r, 'dusk', 'CHALLENGE MODE'), games = [null, ...ORDER], n = games.length;
+  games.forEach((g, i) => {
+    const on = i === app.menu, x = 44 + (i % 2) * 284, y = 62 + (i >> 1) * 72, w = 268, h = 62; app.hit(i, x, y, w, h); ctx.fillStyle = on ? '#141030f0' : '#141030a8'; ctx.fillRect(x, y, w, h); ctx.fillStyle = on ? '#ffe81a' : '#352d62'; ctx.fillRect(x, y, on ? 4 : 1, h); ctx.fillRect(x + w - (on ? 4 : 1), y, on ? 4 : 1, h);
+    icon(ctx, g, x + 32, y + 31, r.t, on); text(ctx, g ? GAMES[g].name : 'TIME ATTACK', x + 62, y + 24, on ? '#ffe81a' : '#ffffff', { scale: 2, shadow: SH });
   });
-  backRow(app, ctx, 2, 280); foot(ctx, app, NAV);
-}
-
-/** Nothing here yet: the mode is still being made. */
-export function drawTag(app, r) {
-  const ctx = page(app, r, 'dusk', 'TAG'); text(ctx, 'COMING SOON', W / 2, 150, '#ffc52e', { align: 0.5, scale: 4, shadow: SH }); text(ctx, 'THIS MODE IS STILL BEING MADE', W / 2, 200, '#ffffff', { align: 0.5, shadow: SH });
-  backRow(app, ctx, 0, 280); foot(ctx, app, NAV);
+  const g = games[app.menu]; if (app.menu < n) text(ctx, g ? GAMES[g].line : 'PICK A LEVEL YOU HAVE UNLOCKED AND RACE THE CLOCK', W / 2, 286, g ? GAMES[g].color : '#8dffb0', { align: 0.5, shadow: SH }); backRow(app, ctx, n, 306); foot(ctx, app, NAV);
 }
 
 export function drawLevels(app, r) {
@@ -173,10 +167,10 @@ export function drawResults(app, r) {
   rows.forEach(([a, b], i) => { if (q > 14 + i * 9) { text(ctx, a, 170, 88 + i * 20, '#9af4ff', { shadow: SH }); text(ctx, String(b), 356, 88 + i * 20, '#ffffff', { align: 1, shadow: SH }); } });
   if (q > 90) { const j = Math.max(1, 14 - (q - 90)); text(ctx, 'RANK', 470, 90, '#ffe81a', { align: 0.5, scale: 2, shadow: SH }); text(ctx, s.rank, 470, 122, RANK[s.rank], { align: 0.5, scale: j > 4 ? 13 : 10, shadow: SH }); if (app.newBest) text(ctx, 'NEW BEST', 470, 202, '#8dffb0', { align: 0.5, shadow: SH }); }
   if (q > 78 && w.level.restore) { // what winning did for the place
-    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170, wild = isWild(app.themes[z[z.length - 1].theme]);
-    if (!wild || SHOW_LAND_INTEGRITY) { text(ctx, wild ? 'LAND INTEGRITY' : 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
+    const z = w.level.zones, c = z[z.length - 1].corruption, u = Math.min(1, (q - 78) / 50), v = c - w.level.restore * u, x = 170, th = app.themes[z[z.length - 1].theme], wild = isWild(th), bar = showsIntegrity(th);
+    if (bar) { text(ctx, wild ? 'LAND INTEGRITY' : 'CITY INTEGRITY', x, 238, '#8dffb0', { shadow: SH }); text(ctx, `${pct(c)}% > ${pct(Math.max(0, v))}%`, 470, 238, '#ffffff', { align: 1, shadow: SH });
     ctx.fillStyle = SH; ctx.fillRect(x, 252, 300, 10); ctx.fillStyle = '#22d3ee'; ctx.fillRect(x + 2, 254, 296 * (1 - c), 6); ctx.fillStyle = q % 30 < 20 ? '#8dffb0' : '#ffffff'; ctx.fillRect(x + 2 + 296 * (1 - c), 254, 296 * (c - Math.max(0, v)), 6); }
-    if (u === 1) text(ctx, 'THE CORRUPTION FADES A LITTLE', W / 2, 270, '#8dffb0', { align: 0.5, shadow: SH });
+    if (u === 1) text(ctx, 'THE CORRUPTION FADES A LITTLE', W / 2, bar ? 270 : 252, '#8dffb0', { align: 0.5, shadow: SH });
   }
   if (q >= 100) { buttons(app, ctx); if (app.opened) text(ctx, `${app.opened} IS UNLOCKED FOR TIME ATTACK`, W / 2, 288, '#ffe81a', { align: 0.5, shadow: SH }); else if (app.campaignIndex === app.campaign.length - 1) text(ctx, 'TO BE CONTINUED', W / 2, 288, '#b3add9', { align: 0.5, shadow: SH }); foot(ctx, app, '{OK}: SELECT'); }
 }

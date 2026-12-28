@@ -15,10 +15,11 @@ import { lightOf, mixLight } from './light.js';
 import { css, mix } from '../core/pixels.js';
 import { drawWeather, drawRifts } from './weather.js';
 
-import { isWild, SHOW_LAND_INTEGRITY } from './theme-schema.js';
+import { isWild, showsIntegrity } from './theme-schema.js';
 import { drawAvalanche } from './peak-draw.js';
-import { drawWild, drawGeyser, drawWater, drawDepths, drawStampede, drawMount } from './wild-draw.js';
+import { drawWild, drawGeyser, drawWater, drawDepths, drawStampede, drawMount, stars } from './wild-draw.js';
 import { drawRivals, drawNames, drawOnlineHud } from './online-draw.js';
+import { drawArenaBack, drawArenaFront, drawArenaHud } from './match-draw.js';
 import { HEAL_AT } from '../game/world.js';
 import { prop } from '../game/entities.js';
 import { clamp, lerp, mod, hash2, TAU } from '../core/math.js';
@@ -176,10 +177,10 @@ export class Renderer {
     for (const e of w.entities) if (e.type === 'fan') this.drawFan(fg, e); else if (e.type === 'gust') this.drawGust(fg, e); else if (e.type === 'geyser') drawGeyser(this, fg, e); else if (e.type === 'water') drawDepths(this, fg, e);
     for (let i = Math.floor(cx / CHUNK); i * CHUNK < cx + W; i++) for (let j = Math.floor(cy / CHUNK); j * CHUNK < cy + H; j++) { const k = this.chunk(i, j); if (k.img) fg.drawImage(k.img, i * CHUNK - cx, j * CHUNK - cy); }
     if (w.finished && w.level.restore) this.healGround(fg, w, cx, cy);
-    if (online && hud) drawNames(this, ui, online);
+    if (online && hud) drawNames(this, ui, online); if (online?.arena) drawArenaBack(this, fg, w, online.arena);
     const glows = []; // volts and shots shine by themselves: the colour of the sky must not hide them
     for (const e of w.entities) if (e.type !== 'fan' && inView(e.x, e.y, WIDE.has(e.type) ? 2200 : 200)) { if (fg !== ctx && GLOWS.has(e.type) && e.kind !== 'clod' && e.kind !== 'quill') glows.push(e); else this.drawEntity(fg, e, w); }
-    if (online) drawRivals(this, fg, w, online); this.drawPlayer(fg, w);
+    if (online) drawRivals(this, fg, w, online); this.drawPlayer(fg, w); if (online?.arena) drawArenaFront(this, fg, w, online.arena);
     for (const e of w.entities) if (e.type === 'hoop' && inView(e.x, e.y)) this.drawHoop(fg, e, 1); else if (e.type === 'goo' && inView(e.x, e.y, 2200)) this.drawGoo(fg, e); else if (e.type === 'water') drawWater(this, fg, e);
     for (const l of this.level.loops) if (inView(l.x, l.y - l.r, l.r + 40)) { const a = this.loopArt(l); fg.drawImage(a.front, l.x - a.R - cx, l.y - l.r - a.R - cy); }
     for (const d of this.level.decor) if (d.layer === 'front' && back(d)) this.drawDecor(fg, d);
@@ -374,7 +375,7 @@ export class Renderer {
       case 'laser': this.drawLaser(ctx, e, t); break;
       case 'meteor': for (const r of e.rocks) { if (r.warn > 0) { if (r.warn % 10 < 6) { ctx.fillStyle = '#ff5a36'; ctx.fillRect(r.x - cx - 12, r.ey - cy - 2, 24, 2); text(ctx, '!', r.x - cx, r.ey - cy - 18, '#ffe23a', { align: 0.5, scale: 2, shadow: '#5a0a18' }); } } else { ctx.fillStyle = '#ff7a3a88'; ctx.fillRect(r.x - cx - 6, r.y - cy - 44, 12, 34); ctx.fillStyle = '#ffd08a88'; ctx.fillRect(r.x - cx - 3, r.y - cy - 34, 6, 26); this.sprite(ctx, S.rock[(t >> 2) % 4], r.x, r.y); } } break;
       case 'skitter': this.sprite(ctx, S.skitter[(t >> (e.state === 'rush' ? 1 : 3)) % 4], x + (e.state === 'wind' ? (t % 4 < 2 ? 1 : -1) : 0), y - 3 * e.g, { flip: e.dir < 0, rot: e.angle, up: e.g < 0, flash: flash || (e.state === 'wind' && t % 8 < 3) }); break;
-      case 'urchin': this.sprite(ctx, S.urchin[(t >> 3) % 4], x, y - 3 * e.g, { flip: e.dir < 0, rot: e.angle, up: e.g < 0, flash }); break;
+      case 'urchin': this.sprite(ctx, S.urchin[(t >> 3) % 4], x, y - 3 * e.g, { flip: e.dir < 0, rot: e.angle, up: e.g < 0, flash }); if (e.reel) stars(this, ctx, x, y - 30 * e.g, t); break;
       case 'gazer': { this.sprite(ctx, S.gazer[(t >> 2) % 3], x, y + 3, { flash }); const p = w.player, a = Math.atan2(p.y - e.y, p.x - e.x), r = e.charge > 0 ? 5 + (e.charge % 6 < 3 ? 1 : 0) : 5, ex = Math.round(x - cx + Math.cos(a) * 5), ey = Math.round(y - cy + Math.sin(a) * 5); ctx.fillStyle = e.charge > 0 ? '#ff3b3b' : '#7a1fb0'; ctx.fillRect(ex - r + 1, ey - r + 2, r * 2 - 2, r * 2 - 4); ctx.fillRect(ex - r + 2, ey - r + 1, r * 2 - 4, r * 2 - 2); ctx.fillStyle = '#0b0818'; ctx.fillRect(ex - 2, ey - 2, 4, 4); ctx.fillStyle = '#fff'; ctx.fillRect(ex - 3, ey - 3, 2, 2); break; }
       case 'bat': this.sprite(ctx, S.bat[e.state === 'swoop' && e.vy > 1 ? 3 : (t >> 2) % 4], x, y, { flip: e.dir > 0, flash }); break;
       case 'turret': this.sprite(ctx, S.barrel[0], x + Math.cos(e.aim) * (13 - (e.recoil ?? 0) * 0.6), y + Math.sin(e.aim) * (13 - (e.recoil ?? 0) * 0.6), { rot: e.aim, flash }); this.sprite(ctx, S.turret[0], x, y, { rot: e.up > 0 ? Math.PI : e.angle ?? 0, flash }); break;
@@ -673,6 +674,7 @@ export class Renderer {
   // ---- HUD --------------------------------------------------------------------------
 
   drawHud(ctx, w, card, run, online = null) {
+    if (online?.arena) { drawArenaHud(this, ctx, w, online); return; } // no volts, no points and no speed in there
     const W = UI_W, H = UI_H, p = w.player, sh = '#141030', t = w.frame;
     ctx.drawImage(this.S.volt[(t >> 3) % 8], 10, 8); text(ctx, String(p.volts), 34, 11, p.volts === 0 && t % 40 < 20 ? '#ff5a5a' : '#ffffff', { scale: 2, shadow: sh });
     text(ctx, 'TIME', 12, 34, '#ffe23a', { shadow: sh }); text(ctx, clock(w.time, true), 42, 34, '#ffffff', { shadow: sh });
@@ -684,7 +686,7 @@ export class Renderer {
     this.dangerArrows(ctx, w);
     text(ctx, String(w.stats.score).padStart(7, '0'), W - 12, 11, '#ffffff', { align: 1, scale: 2, shadow: sh });
     const c = w.corruption, integ = Math.max(0, Math.round(100 - c * 100)), j = c > 0.4 && hash2(t >> 3, 4) < c * 0.3 ? 1 : 0;
-    const showInteg = !run && !online && (!isWild(this.theme(this.cx + VW / 2)) || SHOW_LAND_INTEGRITY); // a time attack and a round with friends have no corruption to measure
+    const showInteg = !run && !online && showsIntegrity(this.theme(this.cx + VW / 2)); // a time attack and a round with friends have no corruption to measure
     if (showInteg) { text(ctx, isWild(this.theme(this.cx + VW / 2)) ? 'LAND INTEGRITY' : 'CITY INTEGRITY', W - 12 - 28 + j, 34, integ > 60 ? '#9af4ff' : integ > 25 ? '#ffc52e' : '#ff5a5a', { align: 1, shadow: sh }); text(ctx, integ + '%', W - 12, 34, '#ffffff', { align: 1, shadow: sh });
     ctx.fillStyle = sh; ctx.fillRect(W - 119, 44, 108, 6); for (let i = 0; i < 21; i++) { ctx.fillStyle = i < integ / 4.76 ? (integ > 60 ? '#22d3ee' : integ > 25 ? '#ffc52e' : '#ff3b3b') : '#2a2347'; ctx.fillRect(W - 117 + i * 5, 45 + (j && i % 4 === 0 ? 1 : 0), 4, 4); } }
     // speed

@@ -8,7 +8,7 @@ There are two parts. **Ably** carries everything the players send each other whi
 
 | What changed | What to do |
 |---|---|
-| Levels, physics, or anything in `server/` or `src/net/protocol.js` | `npm run deploy` in this folder |
+| Levels, arenas (`data/arenas`), physics, or anything in `server/`, `src/net/protocol.js`, `src/modes/rules.js` or `src/modes/games.js` | `npm run deploy` in this folder |
 | Anything else in the game | Nothing here. A push to `main` updates the website, and a release has the new installers |
 
 ## When something is wrong
@@ -17,7 +17,7 @@ There are two parts. **Ably** carries everything the players send each other whi
 |---|---|
 | "The server does not answer" | Check that `data/online.json` has the address that `npm run deploy` printed. A website that is not listed in `ALLOWED_ORIGINS` gets this message too. On your own computer, check that the window with `npm run online` is still open |
 | "Playing with friends does not work in this copy of the game" | `data/online.json` has no address, or the one of Ably instead of the server. Dev mode says which |
-| "Your game is a different version" | The levels on the server are not the ones in the game. Run `npm run deploy`, and give everybody the same version |
+| "Your game is a different version" | The levels, the arenas or the rules on the server are not the ones in the game. Run `npm run deploy`, and give everybody the same version |
 | "The server has no Ably key yet" | `npm run key` in this folder |
 
 ## Try it on your own computer
@@ -66,6 +66,6 @@ The first time, this opens a browser window so you can log in to Cloudflare. Put
 
 ## How it is built
 
-`src/app.js` is one function that takes a request and returns a response, so it can move to another host. `src/room.js` has the rules of a room, `src/worker.js` runs it on Cloudflare, and `local.mjs` runs it in plain Node. If it moves to your own domain, add the address to `connect-src` in `index.html`. `npm run web` in the game folder puts the website alone into `dist/web`.
+`src/app.js` is one function that takes a request and returns a response, so it can move to another host. `src/room.js` has the rules of a room, `../src/modes/rules.js` the rules of Tag, Hide and Seek, Capture the Flag and Volleyball (a match against the computer uses the same file), `src/worker.js` runs it on Cloudflare, and `local.mjs` runs it in plain Node. If it moves to your own domain, add the address to `connect-src` in `index.html`. `npm run web` in the game folder puts the website alone into `dist/web`.
 
-What the server does not trust: names are cleaned up, player ids come from a signed pass, a pass for Ably opens one room only and ends after ten minutes, and a finishing time has to fit the server's own clock. Positions are only drawn, never used for anything else.
+What the server does not trust: names are cleaned up, player ids come from a signed pass, a pass for Ably opens one room only and ends after ten minutes, and a finishing time has to fit the server's own clock. In the other games, a player reports what they did, such as a touch, a find or a flag. The server checks whether the rules allow it at that moment, keeps the score and tells everybody. It does not know where anybody stands, so it cannot tell whether a touch really was one. Among friends that is fine. For rooms with strangers it would not be enough.

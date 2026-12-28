@@ -25,7 +25,7 @@ export class World {
     this.effects = []; this.events = []; this.popups = [];
     this.stats = { score: 0, hits: 0, deaths: 0, kills: 0 };
     this.life = 0; this.time = 0; this.realTime = realTime; // time attack: the clock does not wait for Flash to get up again
-    this.finished = 0; this.god = false; this.boss = null;
+    this.finished = 0; this.god = false; this.boss = null; this.others = []; // other players a homing dash may lock onto: { x, y, hw, hh, homing }
     this.startAt = start ?? this.level.start;
     this.checkpoint = null;
     const b = levelBounds(this.level);
@@ -142,17 +142,25 @@ export class World {
     }
   }
 
-  /** Nearest thing a homing dash may lock onto: ahead, in range, in the clear. */
+  /**
+   * What a homing dash locks onto: something in front of Flash, a little higher or lower at most, in range and in the clear.
+   * If there are several, it is the one that gains the most time on the way ahead: far and level beats near or steep, and
+   * one that leads on to the next target beats a dead end. A boss always comes first, because it holds the way out. Whatever lies
+   * behind a laser or a lightning bolt that would catch him on the way does not count.
+   */
   findTarget(p) {
-    let best = null, bd = this.P.homingRange; const py = p.y * p.mir;
-    for (const e of this.entities) {
-      if (!e.homing || e.dead) continue;
-      const dx = (e.x - p.x) * p.facing, dy = e.y - py, d = Math.hypot(dx, dy);
-      if (dx < -6 || d > bd || dy * p.grav < -120 || Math.abs(dy) > dx * 1.9 + 60) continue;
-      if (this.col.raycast(p.x, py, (e.x - p.x) / (d || 1), dy / (d || 1), Math.max(0, d - e.hw), p, { solidOnly: true })) continue;
-      bd = d; best = e;
+    const { homingRange: R, homingAngle, homingSpeed: v, topSpeed } = this.P, slope = Math.tan((homingAngle * Math.PI) / 180), py = p.y * p.mir, run = clamp(Math.abs(p.vx), topSpeed, v * 0.85), ahead = [], beams = [];
+    for (const e of this.entities) if ((e.homing && !e.dead) || e.bars) { const dx = (e.x - p.x) * p.facing; if (e.bars) { if (Math.abs(dx) < R * 2) beams.push(e); } else if (dx > 0 && dx < R * 2) ahead.push([e, dx]); }
+    for (const e of this.others) if (e.homing) { const dx = (e.x - p.x) * p.facing; if (dx > 0 && dx < R) ahead.push([e, dx]); }
+    /** Frames saved by a dash to something dx ahead and dy up or down. null when it is out of reach. hh: half its height, because hitting the edge of it is enough. */
+    const gain = (dx, dy, hh) => { const d = Math.hypot(dx, dy); return d > R || Math.abs(dy) - hh > dx * slope ? null : dx / run - d / v; }, list = [];
+    for (const [e, dx] of ahead) {
+      const g = gain(dx, e.y - py, e.hh); if (g === null) continue; let next = 0;
+      for (const [o, ox] of ahead) if (ox > dx + 40) next = Math.max(next, gain(ox - dx, o.y - e.y, o.hh) ?? 0);
+      list.push([e, g + next * 0.5 + (e.isBoss ? 99 : 0)]);
     }
-    return best;
+    for (const [e] of list.sort((a, b) => b[1] - a[1])) { const dx = e.x - p.x, dy = e.y - py, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d; if (this.col.raycast(p.x, py, ux, uy, Math.max(0, d - e.hw), p, { solidOnly: true }) || (!p.overdrive && beams.some((o) => o.bars(p.x, py, ux, uy, d, v)))) continue; return e; }
+    return null;
   }
 
   setCheckpoint(x, y) { this.checkpoint = { x, y, time: this.time }; this.event('checkpoint', x, y); }

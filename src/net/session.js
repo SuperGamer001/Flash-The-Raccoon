@@ -13,7 +13,7 @@ export class Session {
    * server     address of the backend
    * keep       { get(), set(text) } remembers the pass between visits
    * loadAbly   resolves to the Ably library
-   * on         room(now, before), gone(words) after losing the seat, line(state) of the connection
+   * on         room(now, before), gone(words) after losing the seat, line(state) of the connection, ball(id, message) from another player
    */
   constructor({ server, keep, loadAbly, on, fetch: f = (...a) => fetch(...a), clock = Date.now }) {
     Object.assign(this, { server, keep, loadAbly, on, fetch: f, clock }); this.room = null; this.me = null; this.line = 'off'; this.here = new Set(); this.rivals = new Rivals();
@@ -52,7 +52,7 @@ export class Session {
       getToken: async () => { if (ready) { const t = ready; ready = null; return t; } return (await this.token()).token; },
       on: {
         room: (r) => this.hear(r), here: (ids) => { this.here = ids; }, gap: () => this.pulse(),
-        move: (id, m) => { if (id !== this.me && this.room?.players.some((p) => p.id === id)) this.rivals.add(id, m, this.frames); },
+        move: (id, m) => { if (id === this.me || !this.room?.players.some((p) => p.id === id)) return; if (m?.b) this.on.ball?.(id, m); else this.rivals.add(id, m, this.frames); },
         state: (s, gone) => { if (visit !== this.visit) return; if (s === 'failed' || gone) this.pulse(); this.setLine(s === 'connected' ? 'on' : s === 'connecting' && this.line !== 'on' ? this.line : 'lost'); },
       },
     });
@@ -83,6 +83,10 @@ export class Session {
   async ask(what, body) { const visit = this.visit, o = await this.post(`/v1/rooms/${this.room.code}/${what}`, body); if (visit === this.visit) this.hear(o.room); }
   dress(name, color) { this.profile = { name, color }; return this.ask('dress', { name, color }); }
   setLevel(level) { return this.ask('level', { level }); }
+  setGame(game) { return this.ask('game', { game }); }
+  setTeam(team) { return this.ask('team', { team }); }
+  /** Something happened in an arena. What it is about is in modes/rules.js. */
+  act(round, a) { return this.ask('act', { round, a }); }
   start() { return this.ask('start'); }
   finish(round, frames) { return this.ask('finish', { round, frames }); }
   end() { return this.ask('end'); }

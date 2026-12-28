@@ -25,6 +25,7 @@
   "dashSpeed": 12.5,
   "dashFrames": 13,
   "homingRange": 460,
+  "homingAngle": 35,
   "homingSpeed": 16,
   "spinDashBase": 12,
   "spinDashPerCharge": 1.1,

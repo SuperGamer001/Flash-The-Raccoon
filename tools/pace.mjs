@@ -18,8 +18,8 @@ const STOP = 7; // slower than this and he has seen what stands ahead
 /** Where Flash goes, [x, y, speed, riding] per frame, with every foe taken out of the way. */
 export function trace(level, seed = 1, limit = 9 * 3600) {
   const l = structuredClone(level); l.entities = l.entities.filter((e) => !isFoe(e));
-  const w = new World(l, { physics: json('data/physics.json'), animations: json('data/animations.json'), seed }), bot = new Bot(seed), out = []; w.god = true;
-  while (w.frame < limit && !w.finished) { w.step(bot.think(w)); const p = w.player; out.push([p.x, p.y, p.grounded || p.mode === 'grind' ? Math.abs(p.gsp) : Math.abs(p.vx), p.board, w.boss ? 1 : 0]); }
+  const w = new World(l, { physics: json('data/physics.json'), animations: json('data/animations.json'), seed }), bot = new Bot(seed), out = []; w.god = true; let v = 0;
+  while (w.frame < limit && !w.finished) { w.step(bot.think(w)); const p = w.player; if (!p.homing) v = p.grounded || p.mode === 'grind' ? Math.abs(p.gsp) : Math.abs(p.vx); out.push([p.x, p.y, v, p.board, w.boss ? 1 : 0]); } // a homing dash is an attack of his own choice, so what counts is how fast he was when it began
   return { path: out, finished: !!w.finished, time: w.time / 60 };
 }
 

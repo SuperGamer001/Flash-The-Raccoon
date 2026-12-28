@@ -1,0 +1,152 @@
+{
+ "format": 1,
+ "name": "ROOFTOPS",
+ "subtitle": "",
+ "killY": 1920,
+ "music": "night",
+ "restore": 0,
+ "par": 60,
+ "start": { "x": 1500, "y": 1290 },
+ "zones": [
+  { "x": 0, "theme": "lantern", "corruption": 0, "name": "ROOFTOPS" }
+ ],
+ "terrain": [
+  {
+   "id": "ground",
+   "points": [
+    [0, 1400],
+    [820, 1400],
+    [900, 1400, 1],
+    [1250, 1330, 1],
+    [1400, 1330],
+    [1600, 1330],
+    [1750, 1330, 1],
+    [2100, 1400, 1],
+    [2180, 1400],
+    [3000, 1400],
+    [3000, 1880],
+    [0, 1880]
+   ]
+  },
+  {
+   "id": "p1",
+   "open": true,
+   "points": [
+    [230, 1270],
+    [560, 1270]
+   ]
+  },
+  {
+   "id": "p2",
+   "open": true,
+   "points": [
+    [660, 1160],
+    [960, 1160]
+   ]
+  },
+  {
+   "id": "p3",
+   "open": true,
+   "points": [
+    [400, 1020],
+    [780, 1020]
+   ]
+  },
+  {
+   "id": "p4",
+   "open": true,
+   "points": [
+    [1010, 1060],
+    [1240, 1060]
+   ]
+  },
+  {
+   "id": "p5",
+   "open": true,
+   "points": [
+    [2440, 1270],
+    [2770, 1270]
+   ]
+  },
+  {
+   "id": "p6",
+   "open": true,
+   "points": [
+    [2040, 1160],
+    [2340, 1160]
+   ]
+  },
+  {
+   "id": "p7",
+   "open": true,
+   "points": [
+    [2220, 1020],
+    [2600, 1020]
+   ]
+  },
+  {
+   "id": "p8",
+   "open": true,
+   "points": [
+    [1760, 1060],
+    [1990, 1060]
+   ]
+  },
+  {
+   "id": "p9",
+   "open": true,
+   "points": [
+    [1180, 1200],
+    [1820, 1200]
+   ]
+  },
+  {
+   "id": "p10",
+   "open": true,
+   "points": [
+    [1330, 940],
+    [1670, 940]
+   ]
+  }
+ ],
+ "loops": [],
+ "rails": [],
+ "entities": [
+  { "type": "spring", "x": 860, "y": 1400, "power": 16 },
+  { "type": "portal", "x": 56, "y": 1352, "link": 1, "angle": 90 },
+  { "type": "spring", "x": 2140, "y": 1400, "power": 16 },
+  { "type": "portal", "x": 2944, "y": 1352, "link": 1, "angle": -90 }
+ ],
+ "decor": [
+  { "type": "lamp", "x": 180, "y": 1400, "layer": "back" },
+  { "type": "house", "x": 330, "y": 1400, "layer": "back", "flip": false },
+  { "type": "planter", "x": 480, "y": 1270, "layer": "back" },
+  { "type": "lantern", "x": 830, "y": 1160, "layer": "back" },
+  { "type": "antenna", "x": 520, "y": 1020, "layer": "back" },
+  { "type": "planter", "x": 1120, "y": 1060, "layer": "back" },
+  { "type": "billboard", "x": 980, "y": 1400, "layer": "back", "flip": false },
+  { "type": "lamp", "x": 2820, "y": 1400, "layer": "back" },
+  { "type": "house", "x": 2670, "y": 1400, "layer": "back", "flip": true },
+  { "type": "planter", "x": 2520, "y": 1270, "layer": "back" },
+  { "type": "lantern", "x": 2170, "y": 1160, "layer": "back" },
+  { "type": "antenna", "x": 2480, "y": 1020, "layer": "back" },
+  { "type": "planter", "x": 1880, "y": 1060, "layer": "back" },
+  { "type": "billboard", "x": 2020, "y": 1400, "layer": "back", "flip": true },
+  { "type": "lantern", "x": 1300, "y": 1200, "layer": "back" },
+  { "type": "lantern", "x": 1700, "y": 1200, "layer": "back" },
+  { "type": "column", "x": 1500, "y": 1330, "layer": "back" },
+  { "type": "antenna", "x": 1420, "y": 940, "layer": "back" }
+ ],
+ "spots": {
+  "spawns": [
+   [300, 1400],
+   [520, 1270],
+   [860, 1400],
+   [1100, 1060],
+   [2700, 1400],
+   [2480, 1270],
+   [2140, 1400],
+   [1900, 1060]
+  ]
+ }
+}

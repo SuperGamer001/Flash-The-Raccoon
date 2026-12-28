@@ -26,44 +26,44 @@ By InterLinked Creations and Planet Kodiak Games.
 - Gravity gates that turn the ceiling into the floor, dash rings, warp gates and color switches.
 - A way out of the city: vines, dandelion gliders, geysers, lakes to swim in or run across, running birds to ride, and beasts instead of robots.
 - Over the mountains and down the far side: a sled, ice, an avalanche, and the place the corruption comes from.
-- A campaign, and a Time Attack mode for beating your own best times.
-- Online rounds with up to eight friends in one room, on the desktop, in the browser and on phones.
+- A campaign, and a Challenge Mode with Time Attack, Race, Tag, Hide and Seek, Capture the Flag and Volleyball. The computer plays everybody else.
+- The same games, except Time Attack, with up to eight friends in one room, on the desktop, in the browser and on phones.
 - Eighteen songs that bend out of shape as the corruption rises.
 - A level editor, animation editor and sound editor built into the game.
 - Keyboard, gamepad or touch screen, and the mouse in the menus. Hints show the buttons of whatever you are using.
 
-The world starts out bright and gets a little more corrupted as you go. **City integrity**, at the top right of the screen, shows how much of the city is still healthy. Out on the ground the integrity bar is hidden for now. Finishing a level wins some of it back.
+The world starts out bright and gets a little more corrupted as you go. Finishing a level heals some of it.
 
 ### Level 1: Skyline Fall
 
-*The last good morning.* From sunny Haven Skyway through the Dusk Transit and Lantern Heights to the Moonlit Gardens, where the Null Warden waits. Integrity falls from 100% to 88%, then recovers to 94%.
+*The last good morning.* From sunny Haven Skyway through the Dusk Transit and Lantern Heights to the Moonlit Gardens, where the Null Warden waits.
 
 | | |
 |---|---|
 | ![Flash grinding a rail in the bright first zone](docs/screenshots/skyline-rail.png) | ![Flash upside down in a loop on a hoverboard at sunset](docs/screenshots/skyline-loop.png) |
-| ![Flash running past red lanterns toward a loop on a moonlit night](docs/screenshots/skyline-lanterns.png) | ![The Null Warden, a winged eye, firing at Flash in front of the moon](docs/screenshots/skyline-warden.png) |
+| ![Flash running past a red lantern toward a rail on a moonlit night](docs/screenshots/skyline-lanterns.png) | ![The Null Warden, a winged eye, close to the ground, with Flash facing it below the moon](docs/screenshots/skyline-warden.png) |
 
 ### Level 2: Stormbreak
 
-*The morning after.* From Dawn Harbor over the Windward Fields into a thunderstorm, and out into its eye to face the Tempest. Integrity falls from 94% to 82%, then recovers to 87%.
+*The morning after.* From Dawn Harbor over the Windward Fields into a thunderstorm, and out into its eye to face the Tempest.
 
 | | |
 |---|---|
 | ![A cannon firing Flash across the harbor at dawn](docs/screenshots/stormbreak-cannon.png) | ![Flash riding a jet stream between wind turbines](docs/screenshots/stormbreak-jetstream.png) |
-| ![Flash running up a loop with the storm wall right behind him](docs/screenshots/stormbreak-thunder.png) | ![The Tempest, a mechanical storm bird, calling a lightning strike down on Flash](docs/screenshots/stormbreak-tempest.png) |
+| ![Flash upside down in a loop with the storm wall right behind him](docs/screenshots/stormbreak-thunder.png) | ![Flash dashing at the Tempest, a mechanical storm bird, while lightning strikes behind him](docs/screenshots/stormbreak-tempest.png) |
 
 ### Level 3: Lodestone
 
-*The city below the city.* Giant magnets hold the islands up, and now they pull them apart. Through the Anchor Yards, upside down along the Underside and into the color-coded Switchworks, down to the Lodestone itself. Its keeper, the Lodestar, fights you on the floor and on the ceiling. Integrity falls from 87% to 76%, then recovers to 82%.
+*The city below the city.* Giant magnets hold the islands up, and now they pull them apart. Through the Anchor Yards, upside down along the Underside and into the color-coded Switchworks, down to the Lodestone itself. Its keeper, the Lodestar, fights you on the floor and on the ceiling.
 
 | | |
 |---|---|
-| ![Flash flying through a dash ring with the next one ahead](docs/screenshots/lodestone-rings.png) | ![Flash running upside down along the bottom of an island, among hanging houses](docs/screenshots/lodestone-underside.png) |
-| ![Flash hitting a color switch in front of a gap bridged by amber blocks](docs/screenshots/lodestone-switches.png) | ![The Lodestar firing a ring of shots at Flash, who stands on the ceiling](docs/screenshots/lodestone-lodestar.png) |
+| ![Flash flying through a dash ring with the next one ahead](docs/screenshots/lodestone-rings.png) | ![Flash running upside down along the bottom of an island, high above the lower city](docs/screenshots/lodestone-underside.png) |
+| ![Flash hitting a color switch in front of a gap bridged by amber blocks](docs/screenshots/lodestone-switches.png) | ![The Lodestar about to fire a ring of shots at Flash, who hangs upside down below the ceiling](docs/screenshots/lodestone-lodestar.png) |
 
 ### Level 4: Landfall
 
-*The long way down.* The corruption comes from behind the mountains, so Flash leaves the city. From the Last Pier down the anchor chain, through the clouds on a dandelion, from treetop to treetop and into the Wildwood. In the Open Meadow, Old Tusker is waiting. Integrity falls from 82% to 74%, then recovers to 80%.
+*The long way down.* The corruption comes from behind the mountains, so Flash leaves the city. From the Last Pier down the anchor chain, through the clouds on a dandelion, from treetop to treetop and into the Wildwood. In the Open Meadow, Old Tusker is waiting.
 
 | | |
 |---|---|
@@ -72,7 +72,7 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 ### Level 5: Overland
 
-*The road to the mountains.* All of it on the ground, with the mountains growing on the horizon and the city shrinking behind. Through the High Grass and along the River Lands, across the Golden Plain with a stampede behind you, up the Rocky Foothills to the Foot of the Mountains, where Gravelmaw lives under the snow. Integrity falls from 80% to 72%, then recovers to 78%.
+*The road to the mountains.* All of it on the ground, with the mountains growing on the horizon and the city shrinking behind. Through the High Grass and along the River Lands, across the Golden Plain with a stampede behind you, up the Rocky Foothills to the Foot of the Mountains, where Gravelmaw lives under the snow.
 
 | | |
 |---|---|
@@ -81,7 +81,7 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 ### Level 6: Whiteout
 
-*Over the mountains.* The only way to the far side is up. Through the High Pass and the Blue Ice Caves, then down the Long Slide on a sled with an avalanche behind you, and up to the Roof of the World. Frostwing, the great owl of the summit, has caught the corruption. Beat it to set it free. Integrity falls from 78% to 70%, then recovers to 76%.
+*Over the mountains.* The only way to the far side is up. Through the High Pass and the Blue Ice Caves, then down the Long Slide on a sled with an avalanche behind you, and up to the Roof of the World. Frostwing, the great owl of the summit, has caught the corruption. Beat it to set it free.
 
 | | |
 |---|---|
@@ -90,7 +90,7 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 ### Level 7: The Hollow
 
-*Where the corruption comes from.* Down the far side and below the clouds, the land is dead. Through the Ashen Woods, where some of the stumps bite, across the Crystal Barrens with a wall of corruption behind you, and down into the Hollow to break its heart. Integrity falls from 76% to 64%, then recovers to 80%. One splinter gets away.
+*Where the corruption comes from.* Down the far side and below the clouds, the land is dead. Through the Ashen Woods, where some of the stumps bite, across the Crystal Barrens with a wall of corruption behind you, and down into the Hollow to break its heart. One splinter gets away.
 
 | | |
 |---|---|
@@ -101,14 +101,26 @@ The world starts out bright and gets a little more corrupted as you go. **City i
 
 **Campaign** always starts at level 1 and carries on to the next level each time you finish one. Reaching the end of a level unlocks the next one for Challenge Mode.
 
-**Challenge Mode** has two entries so far:
+**Challenge Mode** has six entries. There is no corruption and there are no glitches in any of them. Those belong to the campaign.
 
-- **Time Attack:** pick any level you have unlocked and try to beat your best time. Every checkpoint shows how far ahead or behind your best run you are. The clock keeps running while Flash is knocked out. There is no corruption and there are no glitches here. Those belong to the campaign.
-- **Tag:** coming soon.
+![Challenge Mode with its six entries: Time Attack, Race, Tag, Hide and Seek, Capture the Flag and Volleyball](docs/screenshots/challenge.png)
 
-**Play with friends** puts up to eight people into the same level at the same time. See [Play with friends](#play-with-friends).
+**Time Attack** is only you and the clock. Pick any level you have unlocked and try to beat your best time. Every checkpoint shows how far ahead or behind your best run you are. The clock keeps running while Flash is knocked out.
 
 ![Time Attack level select: best times for the first three levels, none yet for the next three, and The Hollow still locked](docs/screenshots/time-attack.png)
+
+The other five are games against the computer. You choose how many opponents there are, or how big the teams are, and whether they play easy, normal or hard. The same five games work [with friends](#play-with-friends).
+
+| | |
+|---|---|
+| ![Tag on moonlit rooftops: a list shows how long everybody has been it, and arrows point at the two who are it now](docs/screenshots/tag.png) | ![Hide and Seek in a forest: Flash searches a bush while other seekers run around him](docs/screenshots/hide-and-seek.png) |
+| ![Capture the Flag: Flash on the blue team carries the red flag](docs/screenshots/capture-the-flag.png) | ![Volleyball, three on three, with the ball in the air on the blue side](docs/screenshots/volleyball.png) |
+
+- **Race:** run through a level you have unlocked. The boss is gone, and the gate stands where it waited. Whoever gets there first wins.
+- **Tag:** whoever is *it* touches somebody to pass it on. After two minutes, the one who was it for the shortest time wins. With six or more players, two are it at once.
+- **Hide and Seek:** you have 20 seconds to find a place. Hold Down in a bush or behind a stump to hide. The seekers search a hiding place with the staff, and whoever is found becomes a seeker too. If anybody is still hidden after another minute and a half, the hiders win.
+- **Capture the Flag:** take the other team's flag and carry it to yours. That only counts while your own flag is at home. Hit whoever carries your flag to make them drop it, then touch it to send it back. The first team with three flags wins, or the one that is ahead after four minutes.
+- **Volleyball:** keep the ball off your ground. Each side has three touches to get it over the net. Run into the ball to bump it, lob it with the staff, or smash it with a dash in the air. The first team with seven points wins, or the one that is ahead after five minutes.
 
 ## Install guide
 
@@ -212,12 +224,14 @@ To remove the game again, delete the game folder.
 1. Choose **PLAY WITH FRIENDS** in the menu, type your name and pick a color. Your Flash gets that color for everybody in the room.
 2. One of you chooses **CREATE A ROOM** and tells the others the six letters and numbers of the room code.
 3. The others choose **JOIN A ROOM** and type it in. A room holds eight players.
-4. The host, who opened the room, picks a level and starts the round. The host can only pick levels they have unlocked themselves.
+4. The host, who opened the room, picks one of the five [games](#game-modes) and starts the round. For a race, the host also picks the level, out of those they have unlocked themselves.
 
 ![Five players in different colors on one rail, with names next to the friends and the list of players on the left](docs/screenshots/friends-round.png)
 
-- Everybody runs through the same level and sees the others with their names and colors. Enemies, volts and capsules are your own, so nobody can take them from you.
-- The list on the left shows how far everybody is, and who arrived first.
+- Everybody sees the others with their names and colors. In a race, the enemies, volts and capsules are your own, so nobody can take them from you.
+- The list on the left shows how everybody is doing: how far they are in a race, how long they were it, or who hides and who seeks.
+- In Capture the Flag and Volleyball, everybody wears the color of their team. Pick a team in the room, or leave it at ANY and the game keeps the teams even.
+- There are no computer players in a room. A race works alone, and every other game needs at least two of you.
 - Friends do not wait: the round goes on while you are in the menu or in another window. In a browser, keep the game's tab in front, because browsers stop the ones you cannot see.
 - You can join while a round is running. The clock then already runs for you too.
 - If two of you want the same color, the second one gets a free one that looks different.
@@ -258,7 +272,7 @@ Reach the Sky Gate at the end of each level, or the stone arch once you are out 
 |---|---|---|---|
 | Run, look up, crouch | Arrows or WASD | Stick or d-pad | The stick, wherever your left thumb comes down |
 | Jump, then double jump | Space, Z, K or Up | Bottom or right button (A or B, on PlayStation cross or circle) | A |
-| Staff attack; in the air, a dash that homes in on marked targets | X, J or left Shift | Left or top button (X or Y, on PlayStation square or triangle) | B |
+| Staff attack; in the air, a dash that homes in on the marked target ahead | X, J or left Shift | Left or top button (X or Y, on PlayStation square or triangle) | B |
 | Ground pound | Down + attack in the air | Same | Same |
 | Roll | Down while running | Same | Same |
 | Spin dash | Hold Down, tap Jump to charge, release Down | Same | Same |
@@ -292,7 +306,8 @@ In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a fin
 - **Volts** are the lightning bolts you collect. A hit scatters them, and a hit with none knocks Flash out. Keep at least one.
 - **Capsules** hold ten volts, a shield that absorbs one hit, or overdrive: nine seconds of extra speed in which enemies and traps can't hurt you. Falling still counts. Touch a capsule to open it. Some hang in the air, and you have to jump for those.
 - **A red outline** means that an enemy or a trap is close. **Red arrows** at the edge of the screen show where the next one is coming from.
-- **Shields** throw you back and stun you for a moment. Go over them, or hit from the other side.
+- **The dash in the air** only finds targets in front of Flash, a little higher or lower at most. If there are several, it takes the one that keeps you moving fastest.
+- **Shields, tusks and raised quills** stop your attack, but it costs you nothing. Flash hops back a little, and the enemy slides back much farther and is dizzy for a moment. That is the time to hit it. Bosses are the exception: their guard still throws you well clear.
 - **Hoverboards, striders and sleds** go straight through anything smaller than a boss once they are fast. If you miss a jump on one, the hollow below carries you back up.
 - **Rolling** picks up far more speed downhill than running does. Roll down a slope to reach the high routes.
 - **Loops** need speed. If you slide back down, take a longer run-up or use a spin dash.

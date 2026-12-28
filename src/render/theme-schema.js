@@ -5,8 +5,9 @@
 export const WILD_SKYLINES = ['valley', 'forest', 'peaks', 'cavern'];
 /** Is this a place on the ground, away from the city? */
 export const isWild = (th) => WILD_SKYLINES.includes(th?.skyline);
-/** The LAND INTEGRITY bar, on the HUD and on the results screen. Put away for now: true brings it back. */
-export const SHOW_LAND_INTEGRITY = false;
+/** The integrity bar, on the HUD and on the results screen: one for the city and one for the land below it. Both are put away for now. true brings one back. */
+export const SHOW_INTEGRITY = { city: false, land: false };
+export const showsIntegrity = (th) => (isWild(th) ? SHOW_INTEGRITY.land : SHOW_INTEGRITY.city);
 
 export const THEME_SCHEMA = [
   ['Sky', [

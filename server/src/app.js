@@ -5,11 +5,12 @@
 //   POST /v1/rooms                        open a room  { protocol, name, color, level }
 //   POST /v1/rooms/CODE/join              { protocol, name, color }
 //   POST /v1/rooms/CODE/token             an Ably token for this player and this room
-//   POST /v1/rooms/CODE/beat | leave | dress | level | start | finish | end | kick
+//   POST /v1/rooms/CODE/beat | leave | dress | game | level | team | start | finish | act | end | kick
 //
 // Everything but the first needs "Authorization: Bearer <pass>".
 
 import { PROTOCOL, Problem, CODE_KEYS, CODE_LENGTH, isCode, channelsOf, hashLevel } from '../../src/net/protocol.js';
+import { GAMES, isGame } from '../../src/modes/games.js';
 import { readKey, makePass, readPass, ablyToken, randomId, TOKEN_FOR } from './auth.js';
 import { Ably } from './ably.js';
 
@@ -30,12 +31,17 @@ export function createApp({ env, rooms, json, limit = async () => true, later = 
     const [level, physics] = await Promise.all([json('data/levels/' + file), json('data/physics.json')]);
     return { i, file, name: String(level.name).slice(0, 40), hash: hashLevel(level, physics), floor: Math.floor((level.zones.at(-1).x - level.start.x) / TOP_SPEED) }; // even at top speed all the way, nobody is at the end sooner
   }
+  /** The arena of a game, or null for a race. */
+  async function placeOf(game) {
+    if (!isGame(game)) throw new Problem('bad-game'); const file = GAMES[game].arena; if (!file) return null;
+    const [level, physics] = await Promise.all([json('data/arenas/' + file), json('data/physics.json')]); return { file, hash: hashLevel(level, physics) };
+  }
   /** Tell the room, and take the tokens of whoever lost their seat. The players hear about it a moment later if Ably is slow. */
   function announce(r) {
     const jobs = [], twice = (fn) => fn().catch(fn); if (r.changed) jobs.push(twice(() => line.publish(channelsOf(r.view.id).server, 'room', r.view))); if (r.removed?.length) jobs.push(twice(() => line.revoke(r.removed))); // news that arrives late is harmless: the game ignores anything older than what it knows
     if (jobs.length) later(Promise.allSettled(jobs).then((all) => { for (const q of all) if (q.status === 'rejected') log('ably: ' + q.reason?.message); }));
   }
-  async function act(code, method, args) { const r = await rooms.run(code, method, args); if (r.view) announce(r); if (r.error) throw new Problem(r.error, { 'no-room': 404, removed: 403, 'not-member': 403, 'not-host': 403, full: 409, taken: 409, 'wrong-phase': 409 }[r.error] ?? 400); return r.view; }
+  async function act(code, method, args) { const r = await rooms.run(code, method, args); if (r.view) announce(r); if (r.error) throw new Problem(r.error, { 'no-room': 404, removed: 403, 'not-member': 403, 'not-host': 403, full: 409, taken: 409, 'wrong-phase': 409, 'not-now': 409, alone: 409 }[r.error] ?? 400); return r.view; }
 
   async function answer(request, path, ip) {
     if (!key) throw new Problem('not-set-up', 503);
@@ -57,6 +63,9 @@ export function createApp({ env, rooms, json, limit = async () => true, later = 
       case 'beat': case 'leave': case 'end': return { room: await act(code, what, who), now };
       case 'token': { const room = await act(code, 'beat', who); return { room, token: await ablyToken(key, me, room.id, now), lasts: TOKEN_FOR, realtime, now }; } // still a member? Then another ten minutes
       case 'level': return { room: await act(code, 'level', { ...who, level: await levelInfo(body.level) }), now };
+      case 'game': return { room: await act(code, 'game', { ...who, game: body.game, place: await placeOf(body.game) }), now };
+      case 'team': return { room: await act(code, 'team', { ...who, team: body.team }), now };
+      case 'act': return { room: await act(code, 'act', { ...who, round: body.round, a: body.a }), now };
       case 'start': return { room: await act(code, 'start', { ...who, seed: crypto.getRandomValues(new Uint32Array(1))[0] % 1e9 }), now };
       case 'finish': return { room: await act(code, 'finish', { ...who, round: body.round, frames: body.frames }), now };
       case 'kick': return { room: await act(code, 'kick', { ...who, who: String(body.who ?? '') }), now };

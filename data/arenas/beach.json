@@ -1,0 +1,46 @@
+{
+ "format": 1,
+ "name": "THE BEACH",
+ "subtitle": "",
+ "killY": 1920,
+ "music": "haven",
+ "restore": 0,
+ "par": 60,
+ "start": { "x": 480, "y": 1360 },
+ "zones": [
+  { "x": 0, "theme": "calm", "corruption": 0, "name": "THE BEACH" }
+ ],
+ "terrain": [
+  {
+   "id": "ground",
+   "points": [
+    [0, 1400],
+    [320, 1400],
+    [640, 1400],
+    [960, 1400],
+    [960, 1880],
+    [0, 1880]
+   ]
+  }
+ ],
+ "loops": [],
+ "rails": [],
+ "entities": [],
+ "decor": [
+  { "type": "planter", "x": 40, "y": 1400, "layer": "back" },
+  { "type": "planter", "x": 920, "y": 1400, "layer": "back" }
+ ],
+ "spots": {
+  "spawns": [
+   [230, 1400],
+   [130, 1400],
+   [330, 1400],
+   [400, 1400],
+   [730, 1400],
+   [830, 1400],
+   [630, 1400],
+   [560, 1400]
+  ],
+  "net": { "x": 480, "y": 1400 }
+ }
+}

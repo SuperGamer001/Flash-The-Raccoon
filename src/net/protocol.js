@@ -1,7 +1,10 @@
 // What the game and the backend agree on. Both load this file, so it uses nothing from
 // the browser, Electron or Node. Raise PROTOCOL when an older game could not play along.
 
-export const PROTOCOL = 1;
+import { isGame, GAMES } from '../modes/games.js';
+import { readState } from '../modes/rules.js';
+
+export const PROTOCOL = 2; // 2: games in arenas, and races without the boss
 export const MAX_PLAYERS = 8;
 export const NAME_MAX = 10, CODE_LENGTH = 6;
 export const COUNTDOWN = 5000; // from pressing start to the first step, ms: long enough to load the level
@@ -49,7 +52,7 @@ export function hashLevel(level, physics) {
 /** What can go wrong, in words for the player. The backend only ever sends the short name. */
 export const PROBLEMS = {
   'old-game': 'YOUR GAME IS A DIFFERENT VERSION. GET THE NEWEST ONE', 'no-room': 'THERE IS NO ROOM WITH THIS CODE', full: `THIS ROOM IS FULL. ${MAX_PLAYERS} PLAYERS IS THE MOST`,
-  removed: 'YOU WERE REMOVED FROM THIS ROOM', 'not-member': 'YOU ARE NOT IN THIS ROOM ANYMORE', 'not-host': 'ONLY THE HOST CAN DO THAT', 'bad-level': 'THIS LEVEL DOES NOT EXIST ON THE SERVER',
+  removed: 'YOU WERE REMOVED FROM THIS ROOM', 'not-member': 'YOU ARE NOT IN THIS ROOM ANYMORE', 'not-host': 'ONLY THE HOST CAN DO THAT', 'bad-level': 'THIS LEVEL DOES NOT EXIST ON THE SERVER', 'bad-game': 'THE SERVER DOES NOT KNOW THIS GAME', alone: 'THIS GAME NEEDS AT LEAST TWO PLAYERS', 'not-now': 'TOO LATE FOR THAT',
   'bad-time': 'THIS TIME CANNOT BE RIGHT', 'wrong-phase': 'TOO LATE FOR THAT', slow: 'TOO MANY TRIES. WAIT A MINUTE', 'not-set-up': 'THE SERVER HAS NO ABLY KEY YET', offline: 'THE SERVER DOES NOT ANSWER',
   'bad-pass': 'PLEASE TRY AGAIN', 'bad-request': 'THE SERVER DID NOT UNDERSTAND THAT', 'bad-origin': 'THIS WEBSITE MAY NOT USE THE SERVER', broken: 'SOMETHING WENT WRONG ON THE SERVER',
 };
@@ -59,11 +62,12 @@ const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max
 /** The state of a room as it came over the network: a clean copy, or null when it is not one. */
 export function readRoom(v) {
   if (!v || typeof v !== 'object' || !isCode(v.code) || !str(v.id, 40) || !int(v.rev) || !['lobby', 'running', 'done'].includes(v.phase)) return null;
-  const L = v.level, R = v.round, P = v.players; if (!L || !str(L.file, 60) || !/^[\w-]+\.json$/.test(L.file) || !str(L.hash, 20) || !str(L.name, 60) || !int(L.i, 0, 99)) return null;
-  if (!Array.isArray(P) || P.length > MAX_PLAYERS || !P.every((p) => p && str(p.id, 40) && cleanName(p.name) === p.name && p.name && isColor(p.color))) return null;
+  const L = v.level, A = v.place, R = v.round, P = v.players, file = (o) => !!o && str(o.file, 60) && /^[\w-]+\.json$/.test(o.file) && str(o.hash, 20); if (!isGame(v.game) || !file(L) || !str(L.name, 60) || !int(L.i, 0, 99) || (GAMES[v.game].arena ? !file(A) : A !== null)) return null;
+  if (!Array.isArray(P) || P.length > MAX_PLAYERS || !P.every((p) => p && str(p.id, 40) && cleanName(p.name) === p.name && p.name && isColor(p.color) && [null, 0, 1].includes(p.team ?? null))) return null;
   if (R && (!int(R.n, 1) || !int(R.seed) || !int(R.startAt, 0, 1e14) || !Array.isArray(R.results) || !R.results.every((q) => q && str(q.id, 40) && cleanName(q.name) === q.name && isColor(q.color) && int(q.frames)))) return null;
+  const state = R && R.game !== 'race' ? readState(R.game, R.state) : null; if (R && (!isGame(R.game) || (R.game !== 'race' && !state))) return null;
   return {
-    code: v.code, id: v.id, rev: v.rev, phase: v.phase, host: P[0]?.id ?? null, level: { i: L.i, file: L.file, name: L.name, hash: L.hash },
-    players: P.map((p) => ({ id: p.id, name: p.name, color: p.color })), round: R ? { n: R.n, seed: R.seed, startAt: R.startAt, results: R.results.map((q) => ({ id: q.id, name: q.name, color: q.color, frames: q.frames })) } : null,
+    game: v.game, place: A && { file: A.file, hash: A.hash }, code: v.code, id: v.id, rev: v.rev, phase: v.phase, host: P[0]?.id ?? null, level: { i: L.i, file: L.file, name: L.name, hash: L.hash },
+    players: P.map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team ?? null })), round: R ? { n: R.n, game: R.game, state, seed: R.seed, startAt: R.startAt, results: R.results.map((q) => ({ id: q.id, name: q.name, color: q.color, frames: q.frames })) } : null,
   };
 }

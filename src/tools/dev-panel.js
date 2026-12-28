@@ -5,7 +5,7 @@ import { roleOf } from '../game/entities.js';
 const GROUPS = {
   Running: ['accel', 'decel', 'friction', 'topSpeed', 'maxGroundSpeed'], Slopes: ['slope', 'climbSpeed', 'slopeRollUp', 'slopeRollDown', 'rollFriction', 'rollDecel', 'slipSpeed', 'slipLockFrames'],
   Air: ['gravity', 'airAccel', 'airDrag', 'maxFall', 'jump', 'jumpCut', 'doubleJump', 'coyoteFrames', 'jumpBufferFrames'],
-  Moves: ['dashSpeed', 'dashFrames', 'homingRange', 'homingSpeed', 'spinDashBase', 'spinDashPerCharge', 'spinDashMaxCharge', 'poundSpeed', 'wallSlideSpeed', 'wallJumpX', 'wallJumpY'],
+  Moves: ['dashSpeed', 'dashFrames', 'homingRange', 'homingAngle', 'homingSpeed', 'spinDashBase', 'spinDashPerCharge', 'spinDashMaxCharge', 'poundSpeed', 'wallSlideSpeed', 'wallJumpX', 'wallJumpY'],
   'Rails and board': ['grindMin', 'grindSlope', 'grindMax', 'boardThrust', 'boardCruise', 'boardJump'],
 };
 

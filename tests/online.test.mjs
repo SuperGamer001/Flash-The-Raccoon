@@ -6,9 +6,11 @@ import fs from 'node:fs';
 import { serveOnline } from '../server/local.mjs';
 import { Session } from '../src/net/session.js';
 import { connect } from '../src/net/transport.js';
-import { channelsOf, sendEvery, hashLevel, cleanName, cleanCode, freeColor, readRoom, isColor, COLORS, MAX_PLAYERS } from '../src/net/protocol.js';
+import { channelsOf, sendEvery, hashLevel, cleanName, cleanCode, freeColor, readRoom, isColor, COLORS, MAX_PLAYERS, PROTOCOL } from '../src/net/protocol.js';
 import { take, read, pack, unpack, same } from '../src/net/snapshot.js';
 import { Rivals } from '../src/net/rivals.js';
+import { FarLink } from '../src/net/far-link.js';
+import { Ball } from '../src/modes/ball.js';
 import { World } from '../src/game/world.js';
 import { withoutCorruption } from '../src/game/level.js';
 import { Rng } from '../src/core/math.js';
@@ -120,8 +122,8 @@ test('the backend turns away whoever it does not know', () => online(async ({ sr
   const a = await join(null, 'Ana', 0), code = a.room.code, post = async (path, body, h = {}) => { const r = await fetch(srv.url + path, { method: 'POST', headers: h, body: typeof body === 'string' ? body : JSON.stringify(body ?? {}) }); return [r.status, await r.json(), r.headers]; }, bearer = (p) => ({ authorization: 'Bearer ' + p });
   for (const p of ['', 'x', 'a.b', a.guest.pass.slice(0, -2) + 'AA', `${Buffer.from(JSON.stringify({ id: a.me, iat: 1e9 })).toString('base64url')}.${a.guest.pass.split('.')[1]}`]) assert.equal((await post(`/v1/rooms/${code}/token`, {}, bearer(p)))[0], 401, p);
   const [, g] = await post('/v1/guest'); assert.deepEqual((await post(`/v1/rooms/${code}/token`, {}, bearer(g.pass))).slice(0, 2), [403, { error: 'not-member' }], 'a pass alone does not open a room'); assert.equal((await post(`/v1/rooms/${code}/start`, {}, bearer(g.pass)))[0], 403);
-  assert.equal((await post(`/v1/rooms/${code}/join`, { protocol: 99 }, bearer(g.pass)))[1].error, 'old-game'); assert.equal((await post(`/v1/rooms/${code}/join`, { protocol: 1, name: 'me', id: a.me, host: true }, bearer(g.pass)))[1].room.players[1].id, g.id, 'who you are comes from the pass, not from the message');
-  assert.equal((await post('/v1/rooms', '{', bearer(g.pass)))[0], 400); assert.equal((await post('/v1/rooms', 'x'.repeat(5000), bearer(g.pass)))[0], 413); assert.equal((await post('/v1/rooms', { protocol: 1, level: 99 }, bearer(g.pass)))[1].error, 'bad-level'); assert.equal((await post('/v1/rooms', { protocol: 1, level: '../../package' }, bearer(g.pass)))[1].error, 'bad-level');
+  assert.equal((await post(`/v1/rooms/${code}/join`, { protocol: 99 }, bearer(g.pass)))[1].error, 'old-game'); assert.equal((await post(`/v1/rooms/${code}/join`, { protocol: PROTOCOL, name: 'me', id: a.me, host: true }, bearer(g.pass)))[1].room.players[1].id, g.id, 'who you are comes from the pass, not from the message');
+  assert.equal((await post('/v1/rooms', '{', bearer(g.pass)))[0], 400); assert.equal((await post('/v1/rooms', 'x'.repeat(5000), bearer(g.pass)))[0], 413); assert.equal((await post('/v1/rooms', { protocol: PROTOCOL, level: 99 }, bearer(g.pass)))[1].error, 'bad-level'); assert.equal((await post('/v1/rooms', { protocol: PROTOCOL, level: '../../package' }, bearer(g.pass)))[1].error, 'bad-level');
   const evil = await post('/v1/guest', {}, { origin: 'https://evil.example' }); assert.equal(evil[0], 403); assert.equal(evil[2].get('access-control-allow-origin'), null); const app = await post('/v1/guest', {}, { origin: 'ftr://app' }); assert.equal(app[2].get('access-control-allow-origin'), 'ftr://app');
   for (const f of ['/server/.dev.vars', '/server/src/auth.js', '/package.json', '/.git/config', '/src/../package.json', '/src/%2e%2e/package.json', '/src/..%2fpackage.json']) assert.equal((await fetch(srv.url + f)).status, 404, f); assert.deepEqual(logs, []);
 }));
@@ -149,3 +151,23 @@ test('the game remembers who you are, and a pass from an old key is replaced', (
   await again.enter(code, { name: 'Ana', color: 2 }); assert.equal(again.me, id); assert.equal(again.room.players.length, 1, 'the same person, not a second one');
   const old = player(srv.url, { keep: { get: () => JSON.stringify({ id: 'pold', pass: 'abc.def' }), set: () => {} } }); all.push(old); await old.enter(null, { name: 'Old', color: 2, level: 0 }); assert.notEqual(old.me, 'pold');
 }));
+
+test('friends play a game in an arena, and the backend keeps the score', async () => {
+  let skip = 0; const clock = () => Date.now() + skip; // nobody wants to wait for the countdown
+  await online(async ({ join }) => {
+    const a = await join(null, 'Ana', 0, { clock }), code = a.room.code; await a.setGame('tag'); await assert.rejects(a.start(), { code: 'alone' }); const b = await join(code, 'Ben', 1, { clock }), c = await join(code, 'Cleo', 2, { clock }), all = [a, b, c]; assert.equal(b.room.game, 'tag'); assert.equal(b.room.place.file, 'rooftops.json');
+    await assert.rejects(b.setGame('race'), { code: 'not-host' }); await assert.rejects(a.setGame('chess'), { code: 'bad-game' }); await a.setGame('flag'); await b.setTeam(0); await until('the team', () => a.room.players[1].team === 0); await a.start(); await until('the start', () => all.every((s) => s.room.phase === 'running')); assert.equal(a.room.round.state.teams[b.me], 0);
+    const [blue, red] = [b, all.find((s) => a.room.round.state.teams[s.me] === 1)], links = new Map(all.map((s) => [s, new FarLink(s, null, () => {})])), n = a.room.round.n; await assert.rejects(b.act(n, { do: 'take' }), { code: 'wrong-phase' }, 'not during the countdown'); skip = 20e3; assert.ok(b.frames > 0);
+    links.get(blue).act(blue.me, { do: 'take' }); assert.equal(links.get(blue).state.flags[1].by, blue.me, 'it shows at once'); await until('the flag', () => all.every((s) => s.room.round.state.flags[1].by === blue.me)); await assert.rejects(red.act(n, { do: 'score' }), { code: 'not-now' }); skip = 30e3;
+    links.get(red).act(red.me, { do: 'hit', who: blue.me, x: 900, y: 1200 }); await until('the hit', () => all.every((s) => links.get(s).state.flags[1].at === 'down')); links.get(blue).act(blue.me, { do: 'score' }); assert.deepEqual(links.get(blue).state, blue.room.round.state, 'whatever cannot be is not even shown');
+    await assert.rejects(red.act(n + 1, { do: 'take' }), { code: 'wrong-phase' }); await assert.rejects(red.act(n, { do: '__proto__' }), { code: 'bad-request' }); await assert.rejects(red.finish(n, 9999), { code: 'wrong-phase' }); skip = 300e3; await a.pulse(); await until('the end', () => all.every((s) => s.room.phase === 'done')); assert.equal(c.room.round.state.over, 240e3);
+  }, { clock });
+});
+
+test('a ball that a friend hit arrives as it left, and only from their own side', async () => {
+  await online(async ({ join }) => {
+    const heard = [], a = await join(null, 'Ana', 0), b = await join(a.room.code, 'Ben', 1); b.on.ball = (id, m) => heard.push([id, m]); await a.setGame('volley'); await until('both', () => a.here.size === 2 && b.here.size === 2); await a.start(); await until('the start', () => b.room.phase === 'running'); const net = { x: 480, y: 1400 }, ball = new Ball(net, 0, 960), side = a.room.round.state.teams[a.me], x = side ? 700 : 260;
+    ball.serve(1, side, Math.floor(a.frames)); Object.assign(ball, { x, px: x, y: 1330 }); const link = new FarLink(a, null, () => {}), other = new FarLink(b, null, () => {}), h = ball.after({ x, px: x }, side, a.me, 'lob', Math.floor(a.frames)); link.hit(h); await until('the ball', () => heard.length); const [[id, m]] = heard; assert.equal(id, a.me);
+    const got = other.read(id, m, net); assert.ok(got && Math.abs(got.x - x) < 1 && got.by === a.me && got.k === 1); assert.equal(other.read(b.me, m, net), null, 'nobody hits it on the other side of the net'); assert.equal(other.read(id, { ...m, n: 7 }, net), null, 'from another round'); assert.equal(other.read('stranger', m, net), null); assert.equal(other.read(id, { ...m, b: 'x' }, net), null);
+  });
+});

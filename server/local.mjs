@@ -19,7 +19,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const secret = () => { if (process.env.ABLY_API_KEY) return process.env.ABLY_API_KEY; try { return /^ABLY_API_KEY\s*=\s*"?([^"\s]+)/m.exec(fs.readFileSync(path.join(HERE, '.dev.vars'), 'utf8'))?.[1]; } catch { return undefined; } };
 
 /** Start it. key: an Ably key, or null for the stand-in. Resolves to { port, url, standIn, close }. */
-export async function serveOnline({ port = 8787, key = null, renew, root = ROOT, few = 30, many = 240, log } = {}) {
+export async function serveOnline({ port = 8787, key = null, renew, root = ROOT, few = 30, many = 240, log, clock } = {}) {
   const real = readKey(key), pretend = real ? null : `local.${randomId(4).replace(/[^\w]/g, 'x')}:${randomId(24)}`, standIn = pretend && new StandIn(pretend, { renew });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost'), end = (status, body, type = 'application/json') => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
@@ -36,7 +36,7 @@ export async function serveOnline({ port = 8787, key = null, renew, root = ROOT,
   if (standIn) server.on('upgrade', (req, socket) => standIn.upgrade(req, socket));
   await new Promise((ok, no) => { server.on('error', no); server.listen(port, 'localhost', ok); }); const at = server.address().port, limits = { guest: limiter(few), call: limiter(many) };
   const handle = createApp({
-    env: { ABLY_API_KEY: key || pretend, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS }, rooms: new RoomsHere(Room), json: async (p) => JSON.parse(await fs.promises.readFile(path.join(root, p), 'utf8')), limit: async (kind, who) => limits[kind](who), log,
+    env: { ABLY_API_KEY: key || pretend, ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS }, rooms: new RoomsHere(Room), json: async (p) => JSON.parse(await fs.promises.readFile(path.join(root, p), 'utf8')), limit: async (kind, who) => limits[kind](who), log, clock,
     ...(standIn ? { ably: new Ably(readKey(pretend), { base: `http://localhost:${at}` }), realtime: { endpoint: 'localhost', port: at, tls: false, disableConnectivityCheck: true, wsConnectivityCheckUrl: `ws://localhost:${at}` } } : {}),
   });
   return { port: at, url: `http://localhost:${at}`, standIn, close: () => new Promise((ok) => { standIn?.cut(); server.closeAllConnections(); server.close(ok); }) };

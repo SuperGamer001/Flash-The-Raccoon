@@ -514,12 +514,18 @@ export class Player extends Body {
     if (vx && !keepX) this.facing = Math.sign(vx);
   }
 
-  /** Thrown back by a guard: far, dizzy for a moment, and safe until he can move again. */
-  repel(dir) {
+  /** Off a guard: a small hop back, and he can go on almost at once. far: thrown well clear and dizzy for longer, because it was a boss and it keeps coming. */
+  repel(dir, far = false) {
     if (this.mode !== 'free') return;
-    this.stun = 26; this.lock = 26; this.invuln = Math.max(this.invuln, 60); this.homing = 0; this.target = null; this.dashTime = 0; this.pound = 0; this.slash = 0; this.spin = 0; this.charge = -1; this.jumping = false; this.buffer = 0;
+    this.stun = this.lock = far ? 26 : 11; this.invuln = Math.max(this.invuln, far ? 60 : 36); this.homing = 0; this.target = null; this.dashTime = 0; this.pound = 0; this.slash = 0; this.spin = 0; this.charge = -1; this.jumping = false; this.buffer = 0;
     this.grounded = true; this.leaveGround(); this.setBall(false);
-    this.vx = dir * 8; this.vy = 6.4 * this.lift; this.launched = 30; this.doubleUsed = false; this.dashUsed = false; this.w.shake(4);
+    this.vx = dir * (far ? 8 : 1.9); this.vy = (far ? 6.4 : 3.2) * this.lift; this.launched = far ? 30 : 16; this.doubleUsed = false; this.dashUsed = false; this.w.shake(far ? 4 : 2);
+  }
+
+  /** Another player got him: off his feet, and dizzy for n frames. */
+  knock(dir, n) {
+    if (this.mode !== 'free' && this.mode !== 'grind') return;
+    this.launch(dir * 4.2, -5.4 * this.grav); this.stun = this.lock = n; this.slash = 0; this.spin = 0; this.launched = 20; this.w.shake(4); this.w.effect('hit', this.x, this.y, { snd: 'clang' });
   }
 
   boost(dir, power) {
@@ -564,7 +570,7 @@ export class Player extends Body {
     if (this.mode === 'dead') return;
     this.bail();
     this.mode = 'dead'; this.hang = null; this.drift = 0; this.deadT = 0; this.grounded = false; this.rail = null; this.angle = 0; this.ball = false; this.charge = -1;
-    this.vx = 0; this.vy = 8.5 * this.lift; this.shield = false; this.overdrive = 0;
+    this.vx = 0; this.vy = 8.5 * this.lift; this.shield = false; this.overdrive = 0; this.slash = 0;
     this.w.stats.deaths++; this.w.effect('hit', this.x, this.y, { snd: 'die' }); this.w.event('death', this.x, this.y);
   }
 

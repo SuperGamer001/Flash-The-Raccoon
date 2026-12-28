@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { World } from '../src/game/world.js';
 import { normalizeLevel, emptyLevel, withoutCorruption, corruptionAt } from '../src/game/level.js';
 import { BTN } from '../src/core/input.js';
+import { showsIntegrity } from '../src/render/theme-schema.js';
 
 const json = (p) => JSON.parse(fs.readFileSync(new URL('../' + p, import.meta.url)));
 const physics = json('data/physics.json'), animations = json('data/animations.json'), { RIGHT, JUMP, DOWN } = BTN;
@@ -36,16 +37,67 @@ test('a wall stops a hoverboard, but Flash stays on it and hops over', () => {
   run(w, 300, RIGHT, () => p.board && p.gsp < 1 && p.x > 1400); assert.ok(p.board); run(w, 120, (i) => (i < 24 ? RIGHT | JUMP : RIGHT)); assert.ok(p.board && p.x > 1600, `${p.x}`);
 });
 
-test('hitting a shield or raised quills costs nothing: Flash is thrown well back, dizzy for a moment', () => {
-  for (const [d, x] of [[{ type: 'lancer', x: 700, y: 980, dir: -1 }, 560], [{ type: 'ram', x: 700, y: 980, dir: -1 }, 560], [{ type: 'quillback', x: 700, y: 980, calm: 20, up: 600, offset: 40 }, 560]]) {
-    const w = field([d]), p = w.player; run(w, 3); p.reset(x, 970); p.volts = 7; run(w, 2); p.gsp = 9; let far = 0, dizzy = 0; const from = run(w, 60, DOWN, () => p.stun > 0), at = p.x; assert.ok(from >= 0, `${d.type}: no bounce`);
-    run(w, 70, 0, () => { dizzy += p.stun > 0; far = Math.max(far, at - p.x); }); assert.ok(far > 170, `${d.type}: thrown ${Math.round(far)}`); assert.ok(dizzy > 12 && dizzy < 40, `${dizzy}`); assert.equal(p.volts, 7); assert.equal(w.stats.hits, 0); assert.equal(p.mode, 'free');
+const GUARDS = [{ type: 'lancer', x: 700, y: 980, dir: -1 }, { type: 'ram', x: 700, y: 980, dir: -1 }, { type: 'quillback', x: 700, y: 980, calm: 20, up: 600, offset: 40 }];
+/** Flash rolls into whoever holds up a guard. Ends in the frame of the blow. */
+function blow(d) { const w = field([d]), p = w.player; run(w, 3); p.reset(560, 970); p.volts = 7; run(w, 2); p.gsp = 9; assert.ok(run(w, 60, DOWN, () => p.stun > 0) >= 0, `${d.type}: no bounce`); return w; }
+
+test('hitting a shield or raised quills: Flash hops back a little, and whoever holds it is knocked much farther', () => {
+  for (const d of GUARDS) {
+    const w = blow(d), p = w.player, e = w.entities[0], at = p.x, was = e.x; let hop = 0, back = 0, dizzy = 0, dazed = 0;
+    run(w, 70, 0, () => { dizzy += p.stun > 0; dazed += e.reel > 0; hop = Math.max(hop, at - p.x); back = Math.max(back, e.x - was); });
+    assert.ok(hop > 20 && hop < 80, `${d.type}: Flash hops ${Math.round(hop)} px`); assert.ok(back > hop * 1.5 && back < 200, `${d.type}: knocked back ${Math.round(back)} px`); assert.ok(dizzy < 14, `Flash waits ${dizzy} frames`); assert.ok(dazed > 40 && dazed < 70, `${d.type} is dizzy for ${dazed} frames`);
+    assert.equal(p.volts, 7); assert.equal(w.stats.hits, 0); assert.equal(p.mode, 'free'); assert.equal(e.dead, false);
   }
 });
+
+test('whoever is dizzy from a blow on the shield hurts nobody and can be beaten from the front', () => {
+  for (const d of GUARDS) {
+    const w = blow(d), p = w.player, e = w.entities[0]; run(w, 24, 0); p.reset(e.x, e.y); p.volts = 7; w.step(0); assert.equal(w.stats.hits, 0, `${d.type}: touching it is harmless`); assert.ok(e.homing, 'a dash finds it');
+    p.reset(e.x - 60, 970); run(w, 2); p.gsp = 9; run(w, 12, DOWN, () => e.dead); assert.ok(e.dead, `${d.type}: beaten while dizzy`);
+  }
+  const w = field([{ type: 'lancer', x: 1100, y: 980, dir: -1 }], [{ id: 'a', points: [[0, 1000], [1180, 1000], [1180, 1300], [0, 1300]] }]), e = w.entities[0], p = w.player; run(w, 3); p.reset(1000, 970); run(w, 2); p.gsp = 9; run(w, 60, DOWN, () => p.stun > 0); run(w, 60); assert.ok(e.x < 1180 && Math.abs(e.y - 975) < 4, 'not over the edge');
+});
+
+test('a guard that a boss holds up still throws Flash well clear', () => {
+  const w = field([]), p = w.player; run(w, 3); const at = p.x = 900; p.repel(-1, true); run(w, 60); assert.ok(at - p.x > 170, `${at - p.x}`);
+});
+
+test('a homing dash only finds what is in front of Flash, a little higher or lower at most', () => {
+  const at = (dx, dy, facing = 1) => { const w = field([{ type: 'gazer', x: 1000 + dx, y: 500 + dy, range: 0, fire: 'no' }]), p = w.player; run(w, 2); p.reset(1000, 500); p.facing = facing; return !!w.findTarget(p); };
+  for (const [dx, dy] of [[200, 0], [400, 60], [200, -120], [200, 120], [300, 180]]) { assert.ok(at(dx, dy), `ahead ${dx}, ${dy}`); assert.ok(!at(-dx, dy), 'behind'); assert.ok(at(-dx, dy, -1), 'he turned around'); }
+  for (const [dx, dy] of [[0, 150], [0, -150], [10, 200], [80, 200], [80, -200], [150, 220], [600, 0]]) assert.ok(!at(dx, dy), `not at ${dx}, ${dy}`);
+});
+
+test('of several targets a dash takes the one that gains the most time', () => {
+  const pick = (list, terrain) => { const w = field(list.map(([x, y]) => ({ type: 'gazer', x: 1000 + x, y: 500 + y, range: 0, fire: 'no' })), terrain), p = w.player; run(w, 2); p.reset(1000, 500); const t = w.findTarget(p); return t && Math.round(t.d.x - 1000); };
+  assert.equal(pick([[120, 0], [380, 0]]), 380, 'far beats near'); assert.equal(pick([[300, 190], [290, 0]]), 290, 'level beats steep'); assert.equal(pick([[250, 170], [260, 0], [640, 0]]), 260, 'and leads on to the next'); assert.equal(pick([[300, -190], [260, 120], [620, 200]]), 260, 'a chain beats a dead end');
+  assert.equal(pick([[120, 0], [380, 0]], [{ id: 'a', points: [[0, 1000], [9000, 1000], [9000, 1300], [0, 1300]] }, { id: 'w', points: [[1250, 300], [1270, 300], [1270, 700], [1250, 700]] }]), 120, 'never through a wall');
+});
+
+test('a dash never locks onto something behind a laser or a lightning bolt that would catch Flash on the way', () => {
+  for (const h of [{ type: 'laser', x: 1150, y: 1000, length: 560, on: 50, off: 70 }, { type: 'lightning', x: 1150, y: 1000, period: 170 }]) {
+    const w = field([h, { type: 'gazer', x: 1320, y: 700, range: 0, fire: 'no' }]), p = w.player; let yes = 0, no = 0; run(w, 200);
+    for (let i = 0; i < 340; i += 5) { // dash at every moment of the cycle: whenever there is a target, he gets there unharmed
+      p.reset(1000, 700); p.volts = 5; p.facing = 1; const w0 = w.stats.hits; if (!w.findTarget(p)) { no++; run(w, 5); continue; } yes++; const e = w.entities.find((q) => q.type === 'gazer'); e.hp = 99;
+      w.step(BTN.ACTION); run(w, 24, 0, () => !p.homing); assert.equal(w.stats.hits, w0, `${h.type}: caught at frame ${w.frame}`); run(w, 5);
+    }
+    assert.ok(yes > 5 && no > 2, `${h.type}: ${yes} times yes, ${no} times no`);
+  }
+});
+
+test('the integrity bars are put away', () => { for (const th of Object.values(json('data/themes.json'))) assert.equal(showsIntegrity(th), false); });
 
 test('walking into a shield is as harmless as hitting it, the thrust of the lance is not', () => {
   const w = field([{ type: 'lancer', x: 700, y: 980, dir: -1 }]), e = w.entities[0], p = w.player; run(w, 3); p.reset(640, 970); p.volts = 7; run(w, 4, RIGHT); run(w, 40, RIGHT, () => p.stun > 0); assert.ok(p.stun > 0); assert.equal(p.volts, 7);
   const v = field([{ type: 'lancer', x: 700, y: 980, dir: -1 }]), l = v.entities[0], q = v.player; run(v, 3); q.reset(600, 970); q.volts = 7; run(v, 2); l.go('thrust'); run(v, 30, 0, () => q.mode === 'hurt'); assert.equal(q.mode, 'hurt'); assert.ok(e);
+});
+
+test('a swing of the staff is safe from its first frame: lance and tusks bounce off it, however late it comes', () => {
+  for (const [d, go] of [[{ type: 'lancer', x: 700, y: 980, dir: -1 }, 'thrust'], [{ type: 'boar', x: 700, y: 980, dir: -1 }, 'charge']]) for (let late = 0; late < 6; late++) {
+    const at = () => { const w = field([d]), p = w.player; run(w, 3); p.reset(560, 970); p.volts = 7; p.facing = 1; run(w, 2); w.entities[0].go(go); return w; };
+    const a = at(); let hit = run(a, 60, 0, () => a.player.mode === 'hurt'); assert.ok(hit > 8, d.type); const w = at(), p = w.player, e = w.entities[0]; run(w, hit - late); w.step(BTN.ACTION); run(w, 12);
+    assert.equal(w.stats.hits, 0, `${d.type}: struck ${late} frames before`); assert.equal(p.volts, 7); assert.ok(e.dead || e.reel > 0, d.type);
+  }
 });
 
 test('capsules open on touch, standing still or at top speed, and one in the air has to be jumped for', () => {

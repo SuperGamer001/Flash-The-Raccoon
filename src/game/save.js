@@ -1,6 +1,6 @@
 // What the game remembers between visits, and the clock of a time attack run. No DOM in here.
 
-const OPTIONS = { glitch: true, light: true, fullscreen: false, music: 7, sound: 8, muted: false, name: '', color: 6 }; // name and color: for playing with friends
+const OPTIONS = { glitch: true, light: true, fullscreen: false, music: 7, sound: 8, muted: false, name: '', color: 6, foes: 3, squad: 2, skill: 1, seek: 0 }; // name and color: for playing with friends. The last four: how the games of challenge mode are set up
 const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Read a save. One that cannot be read, or that comes from an older version, is filled up with the defaults. */

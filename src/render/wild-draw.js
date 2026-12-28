@@ -15,7 +15,7 @@ function cached(key, w, h, fn) { let c = made.get(key); if (!c) { c = surface(w,
 
 /** Stand a sprite on the ground: `bottom` is the row of the picture where the feet are. */
 function stand(r, ctx, img, e, x, y, bottom, o = {}) { const k = bottom - img.height / 2 - e.hh, a = e.angle ?? 0; r.sprite(ctx, img, x + Math.sin(a) * k, y - Math.cos(a) * k, { flip: e.dir < 0, rot: a, ...o }); }
-const stars = (r, ctx, x, y, t, w = 14) => { for (let i = 0; i < 3; i++) { const a = t * 0.12 + i * 2.1; ctx.fillStyle = '#ffe23a'; ctx.fillRect(Math.round(x - r.cx + Math.cos(a) * w), Math.round(y - r.cy + Math.sin(a) * w * 0.3), 3, 3); } };
+export const stars = (r, ctx, x, y, t, w = 14) => { for (let i = 0; i < 3; i++) { const a = t * 0.12 + i * 2.1; ctx.fillStyle = '#ffe23a'; ctx.fillRect(Math.round(x - r.cx + Math.cos(a) * w), Math.round(y - r.cy + Math.sin(a) * w * 0.3), 3, 3); } };
 
 export function drawWild(r, ctx, e, w, x, y, t, flash) {
   const S = r.S, cx = r.cx, cy = r.cy, jig = t % 4 < 2 ? 1 : -1;
@@ -42,7 +42,7 @@ export function drawWild(r, ctx, e, w, x, y, t, flash) {
     case 'roller': { const img = (e.look === 'snow' ? S.snowball : S.boulder)[0], k = e.r / 26; ctx.save(); ctx.translate(Math.round(x - cx), Math.round(y - cy)); ctx.scale(k, k); ctx.rotate(e.turn); ctx.drawImage(img, -30, -30); ctx.restore(); return true; }
     case 'chestnuts': for (const q of e.rocks) if (q.warn > 0) { if (q.warn % 10 < 6) { ctx.fillStyle = '#5a7a1c'; ctx.fillRect(q.x - cx - 13, q.ey - cy - 3, 26, 3); text(ctx, '!', q.x - cx, q.ey - cy - 20, '#ffe23a', { align: 0.5, scale: 2, shadow: '#2a3a0c' }); } } else r.sprite(ctx, S.chestnut[0], q.x, q.y, { rot: q.y * 0.02 + q.s }); return true;
     case 'boar': { const run = e.state === 'charge', wind = e.state === 'wind'; stand(r, ctx, S.boar[(run ? t >> 1 : e.state === 'walk' ? t >> 3 : wind ? t >> 2 : 0) % 4], e, x + (wind ? jig : 0), y, 59, { flash: flash || (wind && t % 8 < 3) }); if (e.state === 'dazed') stars(r, ctx, x + e.dir * 22, y - 34, t); return true; }
-    case 'quillback': stand(r, ctx, e.up ? S.quillbackUp[(t >> 3) % 2] : S.quillback[e.warn ? 0 : (t >> 3) % 4], e, x + (e.warn ? jig : 0), y, 49, { flash: flash || (e.warn && t % 10 < 3) }); return true;
+    case 'quillback': stand(r, ctx, e.up ? S.quillbackUp[(t >> 3) % 2] : S.quillback[e.warn ? 0 : (t >> 3) % 4], e, x + (e.warn ? jig : 0), y, 49, { flash: flash || (e.warn && t % 10 < 3) }); if (e.reel) stars(r, ctx, x, y - 28, t); return true;
     case 'toad': stand(r, ctx, S.toad[e.state === 'hop' ? 1 : 0], e, x, y + (e.state === 'sit' && e.t > 50 ? 2 : 0), 42, { flash, rot: e.state === 'hop' ? clamp(e.vy * 0.05, -0.4, 0.4) * e.dir : e.angle }); return true;
     case 'wasp': r.sprite(ctx, S.wasp[(t >> 1) % 3], x + (e.state === 'aim' ? jig : 0), y, { flip: e.dir < 0, flash: flash || (e.state === 'aim' && t % 8 < 3), rot: e.state === 'sting' ? (Math.cos(e.a) < 0 ? e.a - Math.PI : e.a) : 0 }); return true;
     case 'shellback': if (e.state === 'walk') stand(r, ctx, S.shellback[(t >> 3) % 4], e, x, y, 46, { flash }); else stand(r, ctx, S.shell[0], e, x + (e.state === 'shell' && e.t > 210 ? jig : 0), y + (e.state === 'slide' ? (t >> 1) % 2 : 0), 33, { flash }); return true;

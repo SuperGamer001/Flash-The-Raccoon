@@ -8,6 +8,8 @@ import { World } from '../src/game/world.js';
 import { normalizeLevel, emptyLevel, pieceOutline, loopSegments, levelBounds, buildCollision, corruptionAt } from '../src/game/level.js';
 import { REGISTRY, voltPositions, prop, roleOf } from '../src/game/entities.js';
 import { validateLevel } from '../src/game/validate.js';
+import { validateArena } from '../src/modes/course.js';
+import { GAMES } from '../src/modes/games.js';
 import { validateAnimations, STATE_INFO } from '../src/game/animator.js';
 import { formatAnimations, formatLevel, formatThemes, formatMusic, formatSounds } from '../src/tools/format.js';
 import { validateThemes } from '../src/render/theme-schema.js';
@@ -32,7 +34,7 @@ const commands = {
   help() {
     console.log(`Flash the Raccoon dev tools
 
-  validate                       check every level, the themes and the animation data
+  validate                       check every level, the arenas, the themes and the animation data
   map [level] [--from= --to= --scale=8 --out=]   draw a level (or part of it) to a PNG
   bot [level] [--seeds=4 | --seed=3] [--from=x --save]   let the bot play; reports deaths and stalls
   replay <capture.json> [--trace=n]              re-run an F9 capture and print what happened
@@ -60,6 +62,7 @@ const commands = {
     const music = json('data/music.json'); report('data/music.json', validateMusic(music)); report('data/sounds.json', validateSounds(json('data/sounds.json')));
     report('data/campaign.json', campaignProblems());
     for (const f of fs.readdirSync(file('data/levels')).filter((n) => n.endsWith('.json'))) report('data/levels/' + f, validateLevel(json('data/levels/' + f), themes, music).map((p) => p.text));
+    for (const [game, g] of Object.entries(GAMES)) if (g.arena) report('data/arenas/' + g.arena, validateArena(game, json('data/arenas/' + g.arena), themes, music).map((p) => p.text));
     process.exitCode = bad ? 1 : 0;
   },
 

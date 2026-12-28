@@ -1,9 +1,9 @@
 // Plays the game through the same input mask a human uses. It is a tester, not a
 // speedrunner: it reads the terrain ahead, reacts, and retries from checkpoints.
 
-import { BTN } from '../src/core/input.js';
-import { Rng } from '../src/core/math.js';
-import { roleOf } from '../src/game/entities.js';
+import { BTN } from '../core/input.js';
+import { Rng } from '../core/math.js';
+import { roleOf } from './entities.js';
 
 const { LEFT, RIGHT, DOWN, JUMP, ACTION } = BTN;
 /** Things on the planet's ground answer to the name of what they stand in for: thorns are spikes, a raft is a platform. */
@@ -82,13 +82,15 @@ export class Bot {
       if (flat) {
         const wall = col.raycast(p.x, p.y - 4, dir, 0, 46 + look * 8, p, { solidOnly: true });
         const toe = col.raycast(p.x, p.y + p.hr - 6, dir, 0, 46 + look * 8, p, { solidOnly: true });
-        if (wall && Math.abs(wall.seg.nx) > 0.8 && !(toe && Math.abs(toe.seg.nx) < 0.8)) { // a curved ramp is not a wall
+        const lift = wall && w.entities.some((e) => is(e, 'spring') && (e.x - p.x) * dir > -12 && Math.abs(e.x - wall.x) < 90 && Math.abs(e.y - p.y) < 80); // it throws him over, so no jump past it
+        if (wall && Math.abs(wall.seg.nx) > 0.8 && !lift && !(toe && Math.abs(toe.seg.nx) < 0.8)) { // a curved ramp is not a wall
           if (wall.seg.owner && !p.board) { if (wall.t < 60 + look * 2) return m | this.tap(ACTION); }
           else if (!wall.seg.owner && !this.nearLoop(w) && p.angle * dir > -0.3) { this.hold = 24; return m | this.tap(JUMP); }
         }
         const ax = p.x + dir * (16 + look * 2.2), g = col.raycast(ax, p.y - 10, 0, 1, 330, p);
         if (p.steed && g && g.t > 118) { this.hold = 26; return m | this.tap(JUMP); } // a cut in the plain
         if (!g && !this.nearLoop(w) && !(wall && p.angle * dir < -0.3)) { // the foot of a wall run is not a ledge
+          const gun = w.entities.find((e) => e.type === 'cannon' && e.cool === 0 && Math.abs(e.x - p.x) < 260 && Math.abs(e.y - p.y) < 70); if (gun && !p.board) return gun.x > p.x ? RIGHT : LEFT; // jumped past the way across
           // ledge: for moving platforms, sometimes wait for a better moment
           const plat = w.entities.some((e) => is(e, 'platform', 'phase') && (e.x - p.x) * dir > 0 && Math.abs(e.x - p.x) < 260);
           if (plat && this.wait < 90 && look < 10) { const good = w.entities.some((e) => (is(e, 'platform') || (e.type === 'phase' && e.solid && e.left > 50)) && e.x - p.x > 30 && e.x - p.x < 230 && e.y - p.y < 60 && e.y > p.y - 110); if (!good) { this.wait++; return look > 0.5 ? (sp > 0 ? LEFT : RIGHT) : 0; } }
@@ -109,12 +111,13 @@ export class Bot {
     // airborne
     if ((p.wallSlide || p.wallGrace > 0) && w.entities.some((e) => is(e, 'breakable') && Math.abs(e.x - p.x) < e.get('width') / 2 + 40 && p.y > e.y && p.y < e.y + e.get('height'))) return (m & ~JUMP) | this.tap(ACTION);
     if (!p.grounded) { const g = w.entities.find((e) => e.type === 'portal' && e.a === 0 && e.y > p.y && e.y - p.y < 900 && Math.abs(e.x - p.x) < 170); if (g) return Math.abs(g.x - p.x) < 20 ? 0 : g.x > p.x ? RIGHT : LEFT; } // down the shaft
+    if (!p.board && !p.launched && !p.homing) { const g = w.entities.find((e) => e.type === 'cannon' && e.cool === 0 && Math.abs(e.x - p.x) < 200 && e.y - p.y > -30 && e.y - p.y < 160), way = g && p.x + p.vx * 9; if (g) return Math.abs(g.x - way) < 24 ? 0 : g.x > way ? RIGHT : LEFT; } // into the cannon, not past it
     if (p.vy < -2 && (!p.board || p.steed) && p.launched > 0) return m; // on the way up from a mushroom: just keep going
     if (p.wallSlide || p.wallGrace > 0) { this.hold = 16; return (p.wallDir > 0 ? RIGHT : LEFT) | this.tap(JUMP); }
     if (p.mode !== 'free' || p.homing || p.dashTime) return m;
     if (p.vy > 0.5 && !p.updraft) {
       const t = w.findTarget(p);
-      if (t && !p.board && !p.dashUsed && Math.hypot(t.x - p.x, t.y - p.y) < 170) return m | this.tap(ACTION);
+      if (t && !p.board && !p.dashUsed && Math.hypot(t.x - p.x, t.y - p.y) < 440) return m | this.tap(ACTION);
       const go = this.landing(w, dir), stay = go ? null : this.landing(w, 0), back = go || stay ? null : this.landing(w, -dir);
       if (go) return m;
       if (stay) return 0;

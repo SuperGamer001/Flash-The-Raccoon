@@ -492,6 +492,12 @@ define('laser', {
       if (x > b.x - 3 && x < b.x + b.w + 3 && y > b.y && y < b.y + b.h) { this.hit(p); return; }
     }
   }
+  /** Would somebody who leaves x, y along ux, uy at v px a frame meet this beam on the next d px while it is on? */
+  bars(x, y, ux, uy, d, v) {
+    const bx = this.ex - this.x, by = this.ey - this.y, k = ux * by - uy * bx; if (Math.abs(k) < 1e-6) return false;
+    const t = ((this.x - x) * by - (this.y - y) * bx) / k, u = ((this.x - x) * uy - (this.y - y) * ux) / k, pad = 24 / this.get('length'); if (t < 0 || t > d || u < -pad || u > 1 + pad) return false;
+    const on = this.get('on'), cyc = on + this.get('off') || 1, at = (this.w.frame + this.get('offset') + t / v) % cyc; return at < on + 4 || at > cyc - 4;
+  }
 });
 
 define('mace', {
@@ -556,6 +562,11 @@ define('lightning', {
     this.was = this.live;
     if (this.live && this.touches(p)) this.hit(p);
   }
+  /** As with a laser: is a strike due while he would be in the column? */
+  bars(x, y, ux, uy, d, v) {
+    const a = ((this.x - Math.sign(ux) * (this.hw + 16) - x) / (ux || 1e-6)), b = a + (this.hw * 2 + 32) / Math.abs(ux || 1e-6), top = this.y - this.get('height'); if (b < 0 || a > d || y + uy * Math.max(0, a) > this.y || y + uy * Math.max(0, a) < top) return false;
+    const n = this.next; return n >= Math.max(0, a) / v - 9 && n <= Math.min(b, d) / v + 3;
+  }
 });
 
 /** A strike called down once, by a boss. */
@@ -595,9 +606,12 @@ define('tide', {
 
 // ---------------------------------------------------------------- enemies
 
+/** After a blow on its guard an enemy slides back this fast, in px a frame, and is dizzy for this long, in frames. */
+const KNOCKED = 12, DIZZY = 54;
+
 export class Enemy extends Entity {
   get danger() { return true; } // red outline and warning arrows
-  constructor(w, d) { super(w, d); this.homing = true; this.hp = 1; this.flash = 0; this.dir = this.get('dir') ? +this.get('dir') : -1; this.points = 100; }
+  constructor(w, d) { super(w, d); this.homing = true; this.hp = 1; this.flash = 0; this.dir = this.get('dir') ? +this.get('dir') : -1; this.points = 100; this.reel = 0; }
   /** Shared contact rules. Returns true if the enemy was destroyed. */
   fight(p) {
     if (this.flash > 0) this.flash--;
@@ -605,7 +619,7 @@ export class Enemy extends Entity {
     if (this.flash === 0 && this.w.slashHits(this)) return this.damage(p, 'slash');
     if (!p.canAct || !this.touches(p)) return false;
     if (p.attacking && this.vulnerable(p)) return this.damage(p, 'body');
-    if (p.attacking || p.stun > 0) { if (this.flash === 0 && p.stun === 0) this.deflect(p); return false; }
+    if (p.attacking || p.stun > 0 || (p.slash > 0 && this.stagger && !this.vulnerable(p))) { if (this.flash === 0 && p.stun === 0) this.deflect(p); return false; } // he is swinging: the guard stops the staff, not him
     if (this.flash === 0) p.hurt(this.x);
     return false;
   }
@@ -614,8 +628,22 @@ export class Enemy extends Entity {
     if (!p.plowing || !p.canAct || this.isBoss || !this.touches(p)) return false;
     this.hp = 0; this.kill(p); return true;
   }
-  /** Flash hit a guard, a shield or raised quills: he is thrown well clear and is dizzy for a moment, but it costs him nothing. */
-  deflect(p, dir = Math.sign(p.x - this.x) || -p.facing) { this.flash = 12; this.w.effect('clang', this.x + dir * 20, this.y); p.repel(dir); }
+  /**
+   * Flash hit a guard: a shield, tusks, or spikes and quills. It costs him nothing, and he only hops back a little.
+   * Whoever held it up is knocked back much farther and is dizzy for a moment, with the guard down. Bosses and plants stay where they are.
+   */
+  deflect(p, dir = Math.sign(p.x - this.x) || -p.facing) {
+    this.flash = 12; this.w.effect('clang', this.x + dir * 20, this.y); p.repel(dir, this.isBoss); if (!this.stagger) return;
+    this.reel = DIZZY; this.reelV = -dir * KNOCKED; this.locks = this.homing; this.homing = true; this.stagger(DIZZY);
+  }
+  /** Sliding back from that blow, then standing there dizzy: it hurts nobody, and any hit counts. True while it lasts. */
+  reeling(p) {
+    if (!this.reel) return false; if (--this.reel === 0) { this.homing = this.locks; return false; } if (this.flash > 0) this.flash--;
+    if (Math.abs(this.reelV) > 0.5) { if (!slide(this, this.reelV)) this.reelV = 0; this.reelV *= 0.9; if (this.reel % 3 === 0) this.w.effect('dust', this.x, this.y + this.hh); }
+    if (this.trampled(p) || this.flash > 0) return true;
+    if (this.w.slashHits(this)) this.damage(p, 'slash'); else if (p.canAct && p.attacking && p.stun === 0 && this.touches(p)) this.damage(p, 'body');
+    return true;
+  }
   vulnerable() { return true; }
   damage(p, how) {
     this.hp--; this.flash = 14;
@@ -667,13 +695,16 @@ export class Wave extends Entity {
 
 export const walkProps = { dir: pick('Facing', -1, [-1, 1]) }, climbProps = { ...walkProps, mount: pick('Walks on', 'floor', ['floor', 'ceiling']) };
 
-/** Ground patrol: walk, turn at walls and ledges. Ceiling walkers (e.g is -1) do the same in the mirrored world. */
-export function patrol(e, speed) {
-  const g = e.g ?? 1, w = g > 0 ? e.w.col : e.w.upside, foot = e.hh, y = e.y * g;
-  const wall = w.raycast(e.x, y, e.dir, 0, e.hw + 4, null, { solidOnly: true });
-  const ahead = w.raycast(e.x + e.dir * (e.hw + 2), y - 6, 0, 1, foot + 26, null);
-  if ((wall && Math.abs(wall.seg.nx) > 0.75) || !ahead) { e.dir *= -1; return false; }
-  e.x += e.dir * speed;
+/** Ground patrol: walk, turn at walls and ledges. */
+export function patrol(e, speed) { if (slide(e, e.dir * speed)) return true; e.dir *= -1; return false; }
+
+/** Along the ground by v px, or not at all when there is a wall or a ledge. Ceiling walkers (e.g is -1) do the same in the mirrored world. */
+export function slide(e, v) {
+  const g = e.g ?? 1, w = g > 0 ? e.w.col : e.w.upside, foot = e.hh, y = e.y * g, dir = Math.sign(v);
+  const wall = w.raycast(e.x, y, dir, 0, e.hw + 4, null, { solidOnly: true });
+  const ahead = w.raycast(e.x + dir * (e.hw + 2), y - 6, 0, 1, foot + 26, null);
+  if ((wall && Math.abs(wall.seg.nx) > 0.75) || !ahead) return false;
+  e.x += v;
   const h = w.raycast(e.x, y - 14, 0, 1, foot + 44, null);
   if (h) { e.y = (h.y - foot) * g; e.angle = h.angle; }
   return true;
@@ -701,7 +732,8 @@ define('urchin', { label: 'Urchin (spiked)', group: 'Enemies', w: 40, h: 32, pro
   constructor(w, d) { super(w, d); this.hw = 18; this.hh = 15; this.homing = false; this.points = 200; settle(this); }
   // spikes on top: roll, dash or slash it from the side
   vulnerable(p) { return p.overdrive > 0 || p.dashTime > 0 || (p.ball && p.grounded) || p.spin > 0; }
-  update(p) { this.t++; this.px = this.x; this.py = this.y; patrol(this, 0.6); this.fight(p); }
+  stagger() {}
+  update(p) { this.t++; this.px = this.x; this.py = this.y; if (this.reeling(p)) return; patrol(this, 0.6); this.fight(p); }
 });
 
 define('gazer', { label: 'Gazer drone', group: 'Enemies', w: 38, h: 38, props: { range: num('Hover range', 40, 0, 300, 10), fire: pick('Shoots', 'yes', ['yes', 'no']) } }, class extends Enemy {
@@ -781,8 +813,9 @@ define('magnet', { label: 'Magnet drone', group: 'Enemies', w: 46, h: 46, props:
 define('lancer', { label: 'Lancer (shielded)', group: 'Enemies', w: 56, h: 52, props: walkProps }, class extends Enemy {
   constructor(w, d) { super(w, d); this.hw = 19; this.hh = 25; this.points = 300; this.state = 'walk'; this.behind = 0; settle(this); }
   go(s) { this.state = s; this.t = 0; }
+  stagger(n) { this.go('tired'); this.t = 70 - n; this.behind = 0; }
   update(p) {
-    this.t++; this.px = this.x; this.py = this.y;
+    this.t++; this.px = this.x; this.py = this.y; if (this.reeling(p)) return;
     const ahead = (p.x - this.x) * this.dir > 0;
     if (this.state === 'walk') {
       patrol(this, 0.7);
@@ -801,7 +834,7 @@ define('lancer', { label: 'Lancer (shielded)', group: 'Enemies', w: 56, h: 52, p
     const slash = this.w.slashHits(this), body = p.canAct && this.touches(p);
     if (this.trampled(p)) return true;
     if (this.guarded(p) && (slash || body)) { // running into the shield is as harmless as hitting it; only the thrust of the lance hurts
-      if (this.flash === 0 && p.stun === 0) { if (slash || p.attacking || this.state !== 'thrust') this.deflect(p, this.dir); else p.hurt(this.x); }
+      if (this.flash === 0 && p.stun === 0) { if (slash || p.attacking || p.slash > 0 || this.state !== 'thrust') this.deflect(p, this.dir); else p.hurt(this.x); }
       return false;
     }
     return super.fight(p);
