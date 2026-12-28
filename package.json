@@ -1,7 +1,7 @@
 {
   "name": "flash-the-raccoon",
   "productName": "Flash the Raccoon",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A momentum platformer set across the falling sky-cities of a doomed future.",
   "author": "InterLinked Creations and Planet Kodiak Games",
   "main": "electron/main.cjs",

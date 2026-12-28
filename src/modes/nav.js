@@ -5,10 +5,11 @@
 import { BTN } from '../core/input.js';
 import { clamp } from '../core/math.js';
 
-const { LEFT, RIGHT, JUMP } = BTN;
+const { LEFT, RIGHT, JUMP, ACTION } = BTN;
 const STEP = 44, FEET = 29; // px between two spots, and from Flash's middle to the ground
 const SINGLE = 118, DOUBLE = 196; // how high he gets for sure
 const G = 0.33;
+const RUNWAY = 300; // px that a jump with a dash right after it takes up
 
 export class Nav {
   /** w: any World in this arena. Nothing in it is changed. */
@@ -64,36 +65,76 @@ export class Nav {
   }
   /** Frames from a to b, more or less. */
   cost(a, b) { return this.costs(b)[a.i]; }
-  /** The next way to take from a on the way to b. */
-  next(a, b) { const c = this.costs(b); let best = null, low = Infinity; for (const w of a.ways) { const n = w.cost + c[w.to.i]; if (n < low) { low = n; best = w; } } return best; }
+  /** The next way to take from a on the way to b. c: other costs to go by, out of wary(). */
+  next(a, b, c = this.costs(b)) { let best = null, low = Infinity; for (const w of a.ways) { const n = w.cost + c[w.to.i]; if (n < low) { low = n; best = w; } } return best; }
+
+  /** Frames from a to everywhere: costs() the other way around. */
+  reach(a) {
+    this.far ??= new Map(); let c = this.far.get(a.i); if (c) return c; if (this.far.size > 160) this.far.clear();
+    c = this.spread(a, (n) => n); this.far.set(a.i, c); return c;
+  }
+  /** From a to wherever one may go. step(time so far, spot) says what it costs to be there by then, or Infinity. */
+  spread(a, step) {
+    const c = new Float32Array(this.spots.length).fill(Infinity), open = [a]; c[a.i] = 0;
+    for (let k = 0; k < open.length; k++) { const q = open[k]; for (const w of q.ways) { const n = step(c[q.i] + w.cost, w.to); if (n < c[w.to.i] - 0.01) { c[w.to.i] = n; open.push(w.to); } } }
+    return c;
+  }
+  /** Like costs(b), but going past what is feared costs extra. fear: [{ x, y }, ...] */
+  wary(b, fear, wide = 280, extra = 70) {
+    const toll = this.spots.map((s) => { let t = 0; for (const o of fear) { const d = Math.hypot(o.x - s.x, (o.y + FEET - s.y) * 1.5); if (d < wide) t += extra * (1 - d / wide); } return t; }); this.costs(b); // that also builds the ways back
+    const c = new Float32Array(this.spots.length).fill(Infinity), open = [b]; c[b.i] = 0;
+    for (let k = 0; k < open.length; k++) { const q = open[k]; for (const [s, w] of this.back[q.i]) { const n = c[q.i] + w.cost + toll[s.i]; if (n < c[s.i] - 0.01) { c[s.i] = n; open.push(s); } } }
+    return c;
+  }
+  /** Where somebody at a can get to before any of the others is there. others: spots. Returns [frames for him, frames for the first of them], both for every spot. */
+  escape(a, others, lead = 14) {
+    const first = new Float32Array(this.spots.length).fill(Infinity); for (const o of others) { const r = this.reach(o); for (let i = 0; i < first.length; i++) if (r[i] < first[i]) first[i] = r[i]; }
+    return [this.spread(a, (n, s) => (n + lead < first[s.i] ? n : Infinity)), first];
+  }
+  /** Where on the way from a to b somebody at me can be first: a spot, or null. */
+  cutoff(me, a, b, lead = 10) {
+    const mine = this.reach(me), c = this.costs(b); let t = 0, q = a; for (let k = 0; k < 90 && q !== b; k++) { const w = this.next(q, b, c); if (!w) return null; t += w.cost; q = w.to; if (mine[q.i] + lead < t) return q; } return null;
+  }
+  /** Is there room for a jump and a dash from x, y in this direction, and ground to come down on? */
+  runway(spot, x, y, dir) {
+    const f = this.floors[spot.floor], end = dir > 0 ? f.at(-1).x : f[0].x; if ((end - x) * dir < RUNWAY) return false;
+    for (const q of [...this.springs, ...this.gates]) { const d = (q.x - x) * dir; if (d > -20 && d < RUNWAY + 40 && Math.abs(q.y - y) < 110) return false; }
+    return this.clear(x, y - 44, x + dir * RUNWAY, y - 44) && this.clear(x, y, x + dir * RUNWAY, y - 24);
+  }
 }
 
 /** Legs for one computer player. */
 export class Walker {
-  /** top: how fast it likes to run, px a frame */
-  constructor(nav, rng, top = 9.2) { this.nav = nav; this.rng = rng; this.top = top; this.prev = 0; this.way = null; this.since = 0; this.at = null; this.around = null; }
+  /** top: how fast it likes to run, px a frame. quick: how often it gets going with a jump and a dash instead of on foot, 0 to 1 */
+  constructor(nav, rng, top = 9.2, quick = 0) { this.nav = nav; this.rng = rng; this.top = top; this.quick = quick; this.prev = 0; this.way = null; this.since = 0; this.at = null; this.around = null; this.burst = null; this.rest = 0; this.fear = null; }
   tap(b) { return this.prev & b ? 0 : b; }
   /** The buttons for getting to spot b. exact: the x to stop at there. */
-  go(w, b, exact = b.x) { const m = this.steer(w, b, exact); this.prev = m; return m; }
+  go(w, b, exact = b.x) { this.now = w.frame; const m = this.steer(w, b, exact); this.prev = m; return m; }
+  /** The same, but in an arc around everybody in fear: [{ x, y }, ...]. */
+  sneak(w, b, exact, fear) { if (fear.length && (!this.fear || this.fear.b !== b || w.frame > this.fear.until)) this.fear = { b, until: w.frame + 18, c: this.nav.wary(b, fear) }; this.wary = fear.length ? this.fear.c : null; const m = this.go(w, b, exact); this.wary = null; return m; }
 
   steer(w, goal, exact) {
     const p = w.player, nav = this.nav; if (p.mode !== 'free') return 0;
     if (this.around) { if (w.frame > this.around.until) this.around = null; else { goal = this.around.to; exact = goal.x; } }
+    if (this.burst) { const { dir, f } = this.burst, n = w.frame - f; if (p.stun > 0 || n > 60 || (p.grounded && n > 2)) this.burst = null; else return (dir > 0 ? RIGHT : LEFT) | (!p.grounded && !p.dashUsed ? this.tap(ACTION) : 0); }
     if (!p.grounded) return this.fly(p, this.way?.how !== 'walk' && this.way ? this.way.to : goal);
     const here = nav.near(p.x, p.y); if (here !== this.at) { this.at = here; this.since = w.frame; }
     if (here.floor === goal.floor) { this.way = null; return this.walk(p, exact, 0); }
     if (w.frame - this.since > 100) { this.since = w.frame; this.around = { to: this.rng.pick(here.ways)?.to ?? goal, until: w.frame + 80 }; } // it does not work out from here: try again from somewhere else
     // along the ground up to where the next jump, spring or gate is
-    let a = here, way = nav.next(a, goal); while (way?.how === 'walk') { a = way.to; if (a === goal) return this.walk(p, exact, 0); way = nav.next(a, goal); } if (!way) return this.walk(p, exact, 0);
+    const c = this.wary && !this.around ? this.wary : nav.costs(goal); let a = here, way = nav.next(a, goal, c); for (let k = 0; way?.how === 'walk' && k < 200; k++) { a = way.to; if (a === goal) return this.walk(p, exact, 0); way = nav.next(a, goal, c); } if (!way) return this.walk(p, exact, 0);
     this.way = way; const x = way.x, dx = way.to.x - x, d = x - p.x; if (way.how === 'gate' || way.how === 'spring') return this.walk(p, x, 0, true);
     const up = a.y - way.to.y, want = clamp(dx / (up > SINGLE ? 80 : up > 0 ? 52 : 34 + Math.sqrt((2 * Math.max(0, -up)) / G)), -this.top, this.top);
     if (way.how === 'drop' && Math.abs(d) < 40) return this.walk(p, x + Math.sign(dx) * 60, want); // over the edge
-    if (Math.abs(d) < 14 + Math.abs(p.gsp) && Math.abs(p.gsp - want) < 2.6) return (dx > 0 ? RIGHT : LEFT) | this.tap(JUMP);
+    if (Math.abs(d) < 24 + Math.abs(p.gsp) && Math.abs(p.gsp - want) < 3.6) return (dx > 0 ? RIGHT : LEFT) | this.tap(JUMP);
     return this.walk(p, x, want);
   }
   /** Be at x with speed v. */
   walk(p, x, v, brisk = false) {
-    const d = x - p.x; if (d * v < 0 && Math.abs(d) > 8) v = 0; const near = brisk ? 3 : 0, want = clamp(v + Math.sign(d) * Math.min(this.top, Math.max(near, Math.abs(d) * 0.11)), -this.top, this.top); let m = 0;
+    const d = x - p.x; if (this.quick && Math.abs(d) > 420 && p.stun <= 0 && this.now > this.rest && p.gsp * Math.sign(d) < 8.4 && p.gsp * d >= 0 && !p.ball && Math.abs(p.angle) < 0.3) { // a long way to go: do not wait for the legs to get up to speed
+      this.rest = this.now + 24; const dir = Math.sign(d); if (this.rng.chance(this.quick) && this.nav.runway(this.at ?? this.nav.near(p.x, p.y), p.x, p.y, dir) && this.tap(JUMP)) { this.burst = { dir, f: this.now }; return (dir > 0 ? RIGHT : LEFT) | JUMP; }
+    }
+    const top = this.quick ? Math.max(this.top, Math.abs(p.gsp)) : this.top; if (d * v < 0 && Math.abs(d) > 8) v = 0; const near = brisk ? 3 : 0, want = clamp(v + Math.sign(d) * Math.min(top, Math.max(near, Math.abs(d) * 0.11)), -top, top); let m = 0;
     if (Math.abs(d) < 9 && Math.abs(v) < 0.5 && !brisk) return Math.abs(p.gsp) > 1 ? (p.gsp > 0 ? LEFT : RIGHT) : 0;
     if (p.gsp < want - 0.25) m = RIGHT; else if (p.gsp > want + 0.25) m = LEFT; else m = 0;
     if (p.pushing && m && this.rng.chance(0.2)) m |= this.tap(JUMP); // something is in the way

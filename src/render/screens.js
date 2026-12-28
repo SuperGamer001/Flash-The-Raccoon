@@ -5,7 +5,8 @@ import { VIEW_W, VIEW_H } from '../game/camera.js';
 import { fill, tapped, words, menuButtons, toolKey, fullscreenKey, PADS } from '../core/hints.js';
 import { toCanvas } from './renderer.js';
 import { paintChunk, preparePieces } from './terrain.js';
-import { clock, gapText } from '../game/save.js';
+import { clock, gapText, checkpointsOf, fitMark } from '../game/save.js';
+import { zoneIndexAt } from '../game/level.js';
 import { isWild, showsIntegrity } from './theme-schema.js';
 import { GAMES, ORDER } from '../modes/games.js';
 import { icon } from './match-draw.js';
@@ -63,6 +64,7 @@ function menu(ctx, app, x, y, gap = 20) {
 
 export function drawPause(app, r) {
   const ctx = r.ui, live = app.mode === 'online'; ctx.fillStyle = live ? '#0b081890' : '#0b0818b8'; ctx.fillRect(0, 0, W, H); if (live) text(ctx, 'THE OTHERS KEEP RUNNING', W / 2, 134, '#b3add9', { align: 0.5, shadow: SH });
+  if (app.mode === 'campaign' && !app.world.finished) { const c = app.world.checkpoint, all = checkpointsOf(app.world.level); text(ctx, c ? `SAVED AT CHECKPOINT ${all.filter((o) => o.x <= c.x).length} OF ${all.length}` : app.campaignIndex > 0 ? 'SAVED AT THE START OF THIS LEVEL' : 'THE GAME SAVES AT EVERY CHECKPOINT', W / 2, 134, '#8dffb0', { align: 0.5, shadow: SH }); }
   text(ctx, live ? 'MENU' : 'PAUSED', W / 2, 92, '#19f0ff', { align: 0.5, scale: 4, shadow: SH }); menu(ctx, app, W / 2, 160, 22);
   foot(ctx, app, app.fromTool ? 'ESC: BACK TO THE TOOL' : '{OK}: SELECT   {PAUSE}: RESUME');
 }
@@ -92,7 +94,7 @@ export function drawReset(app, r) {
   const ctx = r.ui, last = app.resetStep === 2; ctx.fillStyle = '#0b0818ee'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = last ? '#ff5a5a' : '#ffc52e'; ctx.fillRect(0, 58, W, 2); ctx.fillRect(0, 226, W, 2);
   text(ctx, last ? 'ARE YOU REALLY SURE?' : 'RESET YOUR SAVED DATA?', W / 2, 80, last ? '#ff7a6a' : '#ffc52e', { align: 0.5, scale: 3, shadow: SH });
   const n = Object.keys(app.settings.best).length, m = Object.keys(app.settings.times).length, some = (k, w) => `${k} ${w}${k === 1 ? '' : 'S'}`;
-  const lines = last ? ['THIS CANNOT BE UNDONE. YOU START OVER WITH ONLY THE FIRST LEVEL UNLOCKED.', '', `THIS ERASES ${some(n, 'BEATEN LEVEL')} AND ${some(m, 'TIME ATTACK RECORD')}`] : ['THIS ERASES YOUR UNLOCKED LEVELS, RANKS AND SCORES,', 'AND YOUR BEST TIMES IN TIME ATTACK', '', 'YOUR OPTIONS STAY THE WAY THEY ARE'];
+  const lines = last ? ['THIS CANNOT BE UNDONE. YOU START OVER WITH ONLY THE FIRST LEVEL UNLOCKED.', '', `THIS ERASES ${some(n, 'BEATEN LEVEL')} AND ${some(m, 'TIME ATTACK RECORD')}`] : ['THIS ERASES YOUR UNLOCKED LEVELS, RANKS AND SCORES,', 'YOUR PLACE IN THE CAMPAIGN, AND YOUR BEST TIMES IN TIME ATTACK', '', 'YOUR OPTIONS STAY THE WAY THEY ARE'];
   if (app.world) lines.push('', 'THE LEVEL YOU ARE PLAYING ENDS TOO'); lines.forEach((l, i) => text(ctx, l, W / 2, 122 + i * 15, '#ffffff', { align: 0.5 }));
   menu(ctx, app, W / 2, 250, 28); text(ctx, last ? '2 / 2' : '1 / 2', W / 2, 312, '#8d85b8', { align: 0.5 }); foot(ctx, app, NAV);
 }
@@ -113,6 +115,16 @@ function card(app, ctx, i, y, h) {
   ctx.fillStyle = on ? '#141030f0' : '#141030a8'; ctx.fillRect(x, y, 460, h); ctx.fillStyle = on ? '#ffe81a' : '#352d62'; ctx.fillRect(x, y, on ? 4 : 1, h); ctx.fillRect(x + (on ? 456 : 459), y, on ? 4 : 1, h); return x;
 }
 export function backRow(app, ctx, i, y) { const on = i === app.menu; app.hit(i, W / 2 - 60, y - 8, 120, 30); text(ctx, 'BACK', W / 2, y, on ? '#ffe81a' : '#ffffff', { align: 0.5, scale: 2, shadow: SH }); }
+
+/** There is a saved game: where it is, and whether to go on with it. */
+export function drawCampaign(app, r) {
+  const m = app.saved; if (!m) return; const { level } = app.campaign[m.i], { at } = fitMark(m, level), all = checkpointsOf(level), n = at ? all.filter((c) => c.x <= at.x).length : 0;
+  const ctx = page(app, r, level.zones[zoneIndexAt(level, (at ?? level.start).x)].theme, 'CAMPAIGN'), x = 90, y = 64, w = 460, h = 116; ctx.fillStyle = '#141030e0'; ctx.fillRect(x, y, w, h); ctx.fillStyle = '#19f0ff'; ctx.fillRect(x, y, w, 2);
+  text(ctx, 'YOUR SAVED GAME', x + 66, y + 14, '#8dffb0'); text(ctx, m.i + 1, x + 34, y + 30, '#ffe81a', { align: 0.5, scale: 4 }); text(ctx, level.name, x + 66, y + 28, '#ffffff', { scale: 2, shadow: SH }); text(ctx, level.subtitle, x + 66, y + 49, '#b3add9');
+  text(ctx, n ? `CHECKPOINT ${n} OF ${all.length}` : 'START OF THE LEVEL', x + 66, y + 70, '#9af4ff'); const gap = Math.min(16, Math.floor(262 / all.length)); all.forEach((c, i) => { ctx.fillStyle = i < n ? '#8dffb0' : '#352d62'; ctx.fillRect(x + 184 + i * gap, y + 70, gap - 4, 7); });
+  [['TIME', clock(m.time)], ['VOLTS', m.volts], ['KNOCKOUTS', m.deaths]].forEach(([a, b], i) => { text(ctx, a, x + 66 + i * 118, y + 92, '#9af4ff'); text(ctx, String(b), x + 66 + i * 118 + [32, 38, 66][i], y + 92, '#ffffff'); });
+  menu(ctx, app, W / 2, 206, 24); const hint = ['GO ON WHERE YOU LEFT OFF', 'START AGAIN AT LEVEL 1. THIS SAVED GAME STAYS UNTIL YOU REACH A CHECKPOINT'][app.menu]; if (hint) { ctx.fillStyle = '#141030cc'; ctx.fillRect(0, 285, W, 17); text(ctx, hint, W / 2, 290, '#ffffff', { align: 0.5 }); } foot(ctx, app, NAV);
+}
 
 /** Two columns of cards. What the chosen one is about stands below them. */
 export function drawChallenge(app, r) {

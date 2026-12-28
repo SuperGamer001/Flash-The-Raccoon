@@ -166,7 +166,7 @@ export class Online {
     try { await this.session.finish(n, frames); } catch (e) { if (e.code === 'offline' && tries > 1 && this.room?.round?.n === n) setTimeout(() => this.report(n, frames, tries - 1), 2000); else if (e.code !== 'wrong-phase') this.say(e.message, '#ff9a7a'); }
   }
   /** The game in the arena has a result, and everybody had a moment to see how it ended. */
-  get done() { return !!this.arena && this.out > 110; }
+  get settled() { return !!this.arena && this.out > 110; }
   /** Everything the renderer has to know. */
   scene(w) {
     const s = this.session, r = this.room; if (!r) return null; const start = w.level.start.x, c = this.clock, results = r.round?.results ?? [], arena = this.arena, teams = arena?.s.teams;

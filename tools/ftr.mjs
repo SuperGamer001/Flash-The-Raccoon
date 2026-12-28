@@ -120,7 +120,7 @@ const commands = {
 
   replay(f) {
     const cap = json(f), level = cap.levelData ?? json(levelFile(cap.level)), masks = decodeInputs(cap.inputs), d = data();
-    const w = new World(level, { ...d, physics: cap.physics ?? d.physics, start: cap.start ?? null, seed: cap.seed ?? 1 });
+    const w = new World(level, { ...d, physics: cap.physics ?? d.physics, start: cap.start ?? null, resume: cap.resume ?? null, seed: cap.seed ?? 1 });
     const cheats = [...(cap.dev ?? [])];
     const trace = +(opt.trace ?? 0);
     masks.forEach((m, i) => {

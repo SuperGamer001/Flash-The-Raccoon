@@ -7,8 +7,8 @@ import { zoneIndexAt, normalizeLevel, withoutCorruption } from './game/level.js'
 import { toolNumber } from './core/hints.js';
 import { VIEW_W, VIEW_H } from './game/camera.js';
 import { UI_W, UI_H } from './render/text.js';
-import { readSave, eraseProgress, Run } from './game/save.js';
-import { drawTitle, drawPause, drawResults, drawControls, drawChallenge, drawLevels, drawOptions, drawReset } from './render/screens.js';
+import { readSave, eraseProgress, freshMark, mark, leaveOff, fitMark, Run } from './game/save.js';
+import { drawTitle, drawCampaign, drawPause, drawResults, drawControls, drawChallenge, drawLevels, drawOptions, drawReset } from './render/screens.js';
 import { drawSetup, drawTally } from './render/match-draw.js';
 import { GAMES, ORDER, SKILLS } from './modes/games.js';
 import { Versus } from './modes/versus.js';
@@ -54,6 +54,7 @@ class App {
     this.panel = new DevPanel(this, $('dev'));
     this.fit(); addEventListener('resize', () => this.fit());
     addEventListener('keydown', (e) => this.onKey(e));
+    addEventListener('pagehide', () => this.leaveOff()); // the window or the tab is closed in the middle of a level
     addEventListener('blur', () => { if (!this.manual && !this.overlay && this.mode !== 'online') this.pause(); }); // friends do not wait
     addEventListener('gamepaddisconnected', () => { if (this.screen !== 'play' || !PADS[this.input.device] || this.manual) return; this.pause(); this.toast('The controller was disconnected'); });
     document.addEventListener('visibilitychange', () => { const away = document.hidden; if (this.input.device !== 'touch' || this.manual) return; if (away && this.mode !== 'online') this.pause(); this.audio.sleep(away); }); // another app, or the screen went dark
@@ -68,7 +69,8 @@ class App {
     requestAnimationFrame((t) => this.tick(t));
   }
 
-  applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; this.renderer.skyLight = s.light; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) localStorage.setItem('ftr', JSON.stringify(s)); }
+  applySettings(save = true) { const s = this.settings, a = this.audio; this.renderer.glitchFx = s.glitch; this.renderer.skyLight = s.light; a.volume = { music: s.music, sound: s.sound }; a.muted = s.muted; a.applyVolume(); if (save) this.store(); }
+  store() { try { localStorage.setItem('ftr', JSON.stringify(this.settings)); } catch { /* a full or forbidden storage must not stop the game */ } }
 
   /** The back button and the back swipe of a phone go one menu back instead of leaving the page. On the title they leave. */
   guardBack() {
@@ -88,22 +90,41 @@ class App {
 
   // ---- sessions ---------------------------------------------------------------
 
-  start(level = this.level, { start = null, name = this.levelName, from = 'title', mode = null, seed = null } = {}) {
+  start(level = this.level, { start = null, name = this.levelName, from = 'title', mode = null, seed = null, resume = null } = {}) {
     this.level = level; this.levelName = name; this.returnTo = from; this.mode = mode;
     this.session = { level, start, seed: (Math.random() * 1e9) | 0 };
     if (this.manual) this.session.seed = 1; if (seed !== null) this.session.seed = seed;
-    this.begin();
+    this.begin(resume);
   }
-  begin() {
-    const { level, start, seed } = this.session, attack = this.mode === 'attack', online = this.mode === 'online'; this.versus = this.mode === 'versus' ? this.match(level) : null;
-    this.world = this.versus?.world ?? new World(GLITCH_FREE.has(this.mode) ? withoutCorruption(level) : level, { physics: online ? JSON.parse(this.stock) : this.physics, animations: this.animations, start, seed, realTime: attack || online }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
+  /** resume: a bookmark to go on from. Without one the level starts over. */
+  begin(resume = null) {
+    this.session.resume = resume; const { level, start, seed } = this.session, attack = this.mode === 'attack', online = this.mode === 'online'; this.versus = this.mode === 'versus' ? this.match(level) : null;
+    this.world = this.versus?.world ?? new World(GLITCH_FREE.has(this.mode) ? withoutCorruption(level) : level, { physics: online ? JSON.parse(this.stock) : this.physics, animations: this.animations, start, seed, resume, realTime: attack || online }); this.run = attack ? new Run(this.settings.times[this.levelName]) : null;
     this.renderer.setLevel(this.world.level); this.renderer.warm();
     for (const s of new Set([...Audio.songsIn(this.world.level), ...this.world.entities.map((e) => e.song).filter(Boolean)])) this.audio.prepare(s);
-    this.inputs = []; this.devLog = []; this.tuned = false; this.slowed = false;
+    this.inputs = []; this.devLog = []; this.tuned = false; this.slowed = false; this.helped = !!resume?.tools; this.scored = false; this.kept = { at: this.world.checkpoint, life: this.world.life };
+    if (this.mode === 'campaign' && !resume && this.campaignIndex > 0) this.bookmark(freshMark(this.levelName)); // the start of level 1 is not worth a save, so an old one stays until the first checkpoint
     this.screen = 'play'; this.paused = false; this.acc = 0; this.input.clear();
   }
   /** Play a campaign level by its place in data/campaign.json. The campaign starts at 0 and goes on from there; time attack takes any open level. */
   async playLevel(i, mode = 'campaign') { if (!this.unlocked(i)) return; const c = this.campaign[i]; this.start(await json('data/levels/' + c.file), { name: c.file, mode }); }
+
+  // ---- the auto save of the campaign --------------------------------------------
+
+  /** The campaign that can be resumed: a bookmark and the place of its level, or null. */
+  get saved() { const m = this.settings.campaign, i = m ? this.campaign.findIndex((c) => c.file === m.level) : -1; return i >= 0 && this.unlocked(i) && (i || m.at) ? { ...m, i } : null; }
+  bookmark(m) { this.settings.campaign = m; this.store(); }
+  /** There is something to save in this level: a checkpoint, or that it has been reached at all. */
+  get worthSaving() { const w = this.world; return this.mode === 'campaign' && !!w && !w.finished && (!!w.checkpoint || this.campaignIndex > 0); }
+  /** After every step: is there a new checkpoint, or is Flash back at the old one? */
+  autoSave() { const w = this.world, k = this.kept; if (k.at === w.checkpoint && k.life === w.life) return; this.kept = { at: w.checkpoint, life: w.life }; if (this.worthSaving) this.bookmark(mark(w, this.levelName, this.cheated)); }
+  /** Pausing or leaving between two checkpoints. */
+  leaveOff() { const m = this.settings.campaign; if (this.worthSaving && m?.level === this.levelName) this.bookmark({ ...leaveOff(m, this.world), tools: this.cheated }); }
+  get cheated() { return this.helped || this.devLog.some((d) => d.type !== 'respawn'); }
+  /** CAMPAIGN on the title: straight into level 1, unless there is something to go on with. */
+  openCampaign() { if (this.saved) this.go('campaign'); else this.playLevel(0); }
+  async resumeCampaign() { const m = this.saved; if (!m) return this.playLevel(0); const level = await json('data/levels/' + m.level); this.start(level, { name: m.level, mode: 'campaign', resume: fitMark(m, level) }); }
+
   /** A game of challenge mode, with the settings of its page. */
   async playGame() { const g = this.game, i = this.raceLevel, file = GAMES[g].arena ?? this.campaign[i].file; if (!GAMES[g].arena && !this.unlocked(i)) return; this.turn = Math.floor(Math.random() * 8); this.start(await json((GAMES[g].arena ? 'data/arenas/' : 'data/levels/') + file), { name: file, mode: 'versus' }); }
   match(level) { const s = this.settings, whole = (v, a, b) => Math.max(a, Math.min(b, Math.round(v))); return new Versus({ game: this.game, level, physics: JSON.parse(this.stock), animations: this.animations, foes: whole(s.foes, 1, 7), squad: whole(s.squad, 1, 4), skill: whole(s.skill, 0, 2), seek: [null, false, true][whole(s.seek, 0, 2)], seed: this.manual ? 1 : (Math.random() * 1e9) | 0, turn: ++this.turn, cue: this.cue }); }
@@ -129,7 +150,7 @@ class App {
     const w = this.world; if (!w) return;
     const id = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-'), p = w.player;
     const data = {
-      kind: 'capture', note, when: new Date().toISOString(), level: this.levelName, seed: w.seed, start: this.session.start, hash: w.hash(),
+      kind: 'capture', note, when: new Date().toISOString(), level: this.levelName, seed: w.seed, start: this.session.start, resume: this.session.resume, hash: w.hash(),
       state: { x: p.x, y: p.y, gsp: p.gsp, vx: p.vx, vy: p.vy, angle: p.angle, mode: p.mode, state: p.anim.state, anim: p.anim.anim, frame: p.anim.i, grounded: p.grounded },
       transitions: p.anim.log.slice(-20), events: w.events.slice(-20), tunedMidRun: this.tuned, physics: this.physics, dev: this.devLog, inputs: encodeInputs(this.inputs),
       ...(this.returnTo === 'editor' ? { levelData: this.session.level } : {}),
@@ -186,7 +207,7 @@ class App {
     this.panel.refresh();
   }
 
-  pause() { if (this.screen !== 'play') return; this.screen = 'pause'; this.menu = 0; this.input.clear(); this.audio.play('back'); }
+  pause() { if (this.screen !== 'play') return; this.leaveOff(); this.screen = 'pause'; this.menu = 0; this.input.clear(); this.audio.play('back'); }
   resume() { this.screen = 'play'; this.input.clear(); }
   /** Escape, or the back button of a gamepad while a menu is open. */
   goBack() {
@@ -196,7 +217,7 @@ class App {
     else if (this.screen === 'options') this.back();
     else if (this.screen === 'reset') this.toOptions();
     else if (this.screen === 'levels' || this.screen === 'setup') this.go('challenge', this.screen === 'setup' ? 1 + ORDER.indexOf(this.game) : 0);
-    else if (this.screen === 'challenge' || this.screen === 'controls') this.go('title', this.titleRow(this.screen === 'challenge' ? 'CHALLENGE MODE' : 'CONTROLS'));
+    else if (['campaign', 'challenge', 'controls'].includes(this.screen)) this.go('title', this.titleRow({ campaign: 'CAMPAIGN', challenge: 'CHALLENGE MODE', controls: 'CONTROLS' }[this.screen]));
     else if (this.screen === 'results') this.leave();
     else return;
     this.audio.play('back');
@@ -262,9 +283,9 @@ class App {
       this.stepOnce = false; const play = this.screen === 'play'; if (!play) mask = 0;
       if (this.online.waiting) { this.online.session.rivals.step(); if (play) return; }
       else {
-      if (live) mask = this.online.gate(mask); this.inputs.push(mask); if (this.versus) { this.versus.step(mask); if (this.versus.waiting) return; } else this.world.step(mask); this.run?.step(this.world); if (live) this.online.step(this.world); this.renderer.fx.consume(this.world);
+      if (live) mask = this.online.gate(mask); this.inputs.push(mask); if (this.versus) { this.versus.step(mask); if (this.versus.waiting) return; } else { this.world.step(mask); this.autoSave(); if (this.world.finished && !live && !this.run) this.score(); } this.run?.step(this.world); if (live) this.online.step(this.world); this.renderer.fx.consume(this.world);
       this.audio.consume(this.world); if (play) this.audio.follow(this.world, { rain: this.renderer.wet }); if (this.renderer.thunder > 0 && --this.renderer.thunder === 0) this.audio.play('thunder', { gain: 0.8 });
-      if (this.versus ? this.versus.done : this.online.done && live || this.world.finished > 235) this.showResults();
+      if (this.versus ? this.versus.done : this.online.settled && live || this.world.finished > 235) this.showResults();
       if (this.overlay && this.t % 6 === 0) this.panel.refresh();
       }
       if (play) return;
@@ -291,11 +312,17 @@ class App {
     if (adjust && x) { adjust(x); this.applySettings(); this.audio.play('move'); } else if (ok) this.choose();
   }
 
+  /** The level is won: write down the result, and move the auto save on to the next level. After the last one there is nothing left to resume. */
+  score() {
+    if (this.scored) return; this.scored = true; const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null;
+    this.newBest = !this.fromTool && !this.cheated && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) b[k] = { rank: s.rank, score: s.score, time: s.time };
+    if (this.mode === 'campaign') this.settings.campaign = this.campaign[i + 1] ? freshMark(this.campaign[i + 1].file) : null; this.store();
+  }
   showResults() {
     if (this.mode === 'online' || this.versus) { this.screen = 'results'; this.resultT = 100; this.menu = 0; this.input.clear(); return; }
-    const s = this.world.stats, b = this.settings.best, k = this.levelName, i = this.campaignIndex, next = i >= 0 && !this.beaten(i) ? this.campaign[i + 1] : null, cheats = this.devLog.some((d) => d.type !== 'respawn'); this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
-    if (this.run) { this.newBest = false; this.opened = null; const r = (this.result = this.run.finish(this.world, !cheats && !this.tuned && !this.slowed && JSON.stringify(this.physics) === this.stock)); if (r.better) { this.settings.times[k] = r.record; this.applySettings(); } return; }
-    this.newBest = !this.fromTool && !cheats && !(b[k]?.score >= s.score); this.opened = next && this.newBest ? next.level.name : null; if (this.newBest) { b[k] = { rank: s.rank, score: s.score, time: s.time }; this.applySettings(); }
+    const k = this.levelName; this.screen = 'results'; this.resultT = 0; this.menu = 0; this.input.clear();
+    if (this.run) { this.newBest = false; this.opened = null; const r = (this.result = this.run.finish(this.world, !this.cheated && !this.tuned && !this.slowed && JSON.stringify(this.physics) === this.stock)); if (r.better) { this.settings.times[k] = r.record; this.applySettings(); } return; }
+    this.score();
   }
   go(screen, row = 0) { this.screen = screen; this.menu = row; }
   titleRow(label) { this.screen = 'title'; return Math.max(0, this.items.findIndex((it) => it[0] === label)); }
@@ -313,7 +340,8 @@ class App {
     const flip = (label, k, info, set = () => { s[k] = !s[k]; }) => [label, () => { set(); this.applySettings(); }, set, false, s[k] ? 'ON' : 'OFF', info];
     if (['online', 'typing', 'lobby', 'kick'].includes(this.screen) || (this.mode === 'online' && ['pause', 'results'].includes(this.screen))) return this.online.rows(this.screen);
     switch (this.screen) {
-      case 'splash': case 'title': return [['CAMPAIGN', () => this.playLevel(0)], ['CHALLENGE MODE', go('challenge')], ['PLAY WITH FRIENDS', go('online')], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ...(window.ftr ? [['QUIT', () => window.ftr.quit()]] : [])]; // a website cannot close itself
+      case 'splash': case 'title': return [['CAMPAIGN', () => this.openCampaign()], ['CHALLENGE MODE', go('challenge')], ['PLAY WITH FRIENDS', go('online')], ['OPTIONS', () => this.options()], ['CONTROLS', go('controls')], ...(this.devMode ? [['LEVEL EDITOR', () => this.openTool('editor')], ['ANIMATION LAB', () => this.openTool('anim')], ['SOUND ROOM', () => this.openTool('sound')]] : []), ...(window.ftr ? [['QUIT', () => window.ftr.quit()]] : [])]; // a website cannot close itself
+      case 'campaign': return [['RESUME', () => this.resumeCampaign()], ['START FROM THE BEGINNING', () => this.playLevel(0)], ['BACK', () => this.goBack()]];
       case 'challenge': return [['TIME ATTACK', go('levels')], ...ORDER.map((g) => [GAMES[g].name, () => this.setup(g)]), ['BACK', () => this.goBack()]];
       case 'setup': {
         const G = GAMES[this.game], turn = (k, lo, n) => (d) => { s[k] = lo + (((Math.round(s[k]) - lo + d) % n) + n) % n; }, row = (label, k, lo, n, word) => [label, () => { turn(k, lo, n)(1); this.applySettings(); }, turn(k, lo, n), false, word(s[k])], next = (d) => { const n = this.campaign.length; do this.raceLevel = (this.raceLevel + d + n) % n; while (!this.unlocked(this.raceLevel)); };
@@ -327,7 +355,8 @@ class App {
         ['RESET MY SAVED DATA', () => this.askReset(1), null, false, '', 'ERASES YOUR PROGRESS. ASKS TWICE BEFORE IT DOES'], ['BACK', () => this.back()]];
       case 'reset': { const no = ['NO, KEEP MY DATA', () => this.toOptions()]; return this.resetStep === 1 ? [no, ['YES, RESET IT', () => this.askReset(2)]] : [['YES, ERASE IT ALL', () => this.eraseSave()], no]; }
       case 'pause': return [['RESUME', () => this.resume()], ...(this.versus?.state ? [] : [['LAST CHECKPOINT', () => { this.dev({ type: 'respawn' }); this.resume(); }]]), [this.versus ? 'START AGAIN' : this.run ? 'RESTART RUN' : 'RESTART LEVEL', () => this.begin()], ['OPTIONS', () => this.options()], [this.fromTool ? 'BACK TO THE TOOL' : 'QUIT TO TITLE', () => this.leave()]];
-      case 'results': if (this.versus) return [['PLAY AGAIN', () => this.begin()], ['CHANGE THE GAME', () => { const g = this.game; this.toTitle('setup'); this.setup(g); }], ['QUIT TO TITLE', () => this.leave()]]; if (this.run) return [['TRY AGAIN', () => this.begin()], ['CHOOSE LEVEL', () => { const i = this.campaign.findIndex((c) => c.file === this.levelName); this.toTitle('levels'); this.menu = Math.max(0, i); }], ['QUIT TO TITLE', () => this.leave()]]; else { const i = this.campaignIndex, more = i >= 0 && i + 1 < this.campaign.length && this.unlocked(i + 1); return [...(more ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []), ['PLAY AGAIN', () => this.begin()], this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['QUIT TO TITLE', () => this.leave()]]; }
+      case 'results': if (this.versus) return [['PLAY AGAIN', () => this.begin()], ['CHANGE THE GAME', () => { const g = this.game; this.toTitle('setup'); this.setup(g); }], ['QUIT TO TITLE', () => this.leave()]]; if (this.run) return [['TRY AGAIN', () => this.begin()], ['CHOOSE LEVEL', () => { const i = this.campaign.findIndex((c) => c.file === this.levelName); this.toTitle('levels'); this.menu = Math.max(0, i); }], ['QUIT TO TITLE', () => this.leave()]]; else { // the campaign only goes on. After its last level it can be played again from the first one
+        const i = this.campaignIndex, on = i + 1 < this.campaign.length ? (this.unlocked(i + 1) ? [['NEXT LEVEL', () => this.playLevel(i + 1)]] : []) : [['PLAY AGAIN', () => this.playLevel(0)]]; return [...(i < 0 ? [['PLAY AGAIN', () => this.begin()]] : on), this.fromTool ? ['BACK TO THE TOOL', () => this.leave()] : ['QUIT TO TITLE', () => this.leave()]]; }
     }
     return null;
   }
@@ -337,7 +366,7 @@ class App {
   draw(alpha) { if (this.input.device !== this.fitFor) this.fit(); this.touch.show(this.input.device === 'touch', this.screen === 'play'); this.hits = []; this.renderer.device = this.input.device; this.paint(alpha, this.renderer); this.renderer.present(); if (this.screen === 'play') this.canvas.style.cursor = this.overlay ? '' : 'none'; else if (this.canvas.style.cursor === 'none') this.canvas.style.cursor = ''; }
   paint(alpha, r) {
     if (this.splash) { r.begin(); if (this.splash.leaving) drawTitle(this, r); this.splash.draw(r.ui); return; }
-    const page = { levels: drawLevels, challenge: drawChallenge, setup: drawSetup, online: drawOnline, typing: drawTyping, lobby: drawLobby, kick: drawKick }[this.screen]; if (page) { r.begin(); page(this, r); return; }
+    const page = { campaign: drawCampaign, levels: drawLevels, challenge: drawChallenge, setup: drawSetup, online: drawOnline, typing: drawTyping, lobby: drawLobby, kick: drawKick }[this.screen]; if (page) { r.begin(); page(this, r); return; }
     const over = { controls: drawControls, options: drawOptions, reset: drawReset, pause: drawPause, results: this.mode === 'online' || this.versus ? (this.party?.arena ? drawTally : drawStandings) : drawResults }[this.screen];
     if (!this.world) { r.begin(); drawTitle(this, r); over?.(this, r); return; }
     r.render(this.world, alpha, { overlay: this.overlay, hud: this.screen !== 'results', card: this.screen === 'play', run: this.run, online: this.party?.scene(this.world) ?? null });
@@ -347,7 +376,7 @@ class App {
   /** Scripted control for `ftr.mjs shot` and `ftr.mjs drive`. */
   async drive(s) {
     if (s.level) { this.level = await json(s.level); this.levelName = s.level.split('/').pop(); this.start(this.level, { name: this.levelName }); }
-    if (s.replay) { const c = await json(s.replay); this.start(await json('data/levels/' + c.level), { name: c.level, start: c.start }); this.session.seed = c.seed; this.begin(); this.masks = decodeInputs(c.inputs); this.wantHash = c.hash; }
+    if (s.replay) { const c = await json(s.replay); this.start(await json('data/levels/' + c.level), { name: c.level, start: c.start }); this.session.seed = c.seed; this.begin(c.resume); this.masks = decodeInputs(c.inputs); this.wantHash = c.hash; }
     if (s.until) { const end = Math.min(s.until, this.masks.length); while (this.world.frame < end && !this.world.finished) this.update(this.masks[this.world.frame]); if (s.until >= this.masks.length) { while (this.world.frame < this.masks.length) { this.screen = 'play'; this.update(this.masks[this.world.frame]); } return { sameAsNode: this.world.hash() === this.wantHash }; } }
     if (s.overlay !== undefined) this.overlay = !!s.overlay;
     if (s.at) {

@@ -99,7 +99,9 @@ The world starts out bright and gets a little more corrupted as you go. Finishin
 
 ### Game modes
 
-**Campaign** always starts at level 1 and carries on to the next level each time you finish one. Reaching the end of a level unlocks the next one for Challenge Mode.
+**Campaign** starts at level 1 and carries on to the next level each time you finish one. Reaching the end of a level unlocks the next one for Challenge Mode.
+
+The campaign saves itself at every checkpoint and at the start of every new level, so you can quit whenever you like. The next time you choose **Campaign**, you can resume where you left off or start from the beginning. If you start over, the old save stays until you reach a checkpoint. Finishing the last level completes the campaign and removes the save, and **Play again** takes you back to level 1.
 
 **Challenge Mode** has six entries. There is no corruption and there are no glitches in any of them. Those belong to the campaign.
 
@@ -109,7 +111,7 @@ The world starts out bright and gets a little more corrupted as you go. Finishin
 
 ![Time Attack level select: best times for the first three levels, none yet for the next three, and The Hollow still locked](docs/screenshots/time-attack.png)
 
-The other five are games against the computer. You choose how many opponents there are, or how big the teams are, and whether they play easy, normal or hard. The same five games work [with friends](#play-with-friends).
+The other five are games against the computer. You choose how many opponents there are, or how big the teams are, and whether they play easy, normal or hard. Easy opponents are slower and make mistakes. Hard ones run at full speed, work together and rarely miss. The same five games work [with friends](#play-with-friends).
 
 | | |
 |---|---|
@@ -299,7 +301,7 @@ In the menus you can use the arrow keys and Enter, a gamepad, the mouse or a fin
 | Fullscreen | Fills the whole screen. The game remembers it for next time. |
 | Sky lighting | The ground, the props and Flash take on the colors of the sky: warm at sunset, dark blue at night. Turn it off to see everything in its own colors. |
 | Glitch effects | Flicker and torn lines where the corruption is strong |
-| Reset my saved data | Erases unlocked levels, ranks, scores and best times. It asks twice first, and your options stay as they are. |
+| Reset my saved data | Erases unlocked levels, your saved campaign, ranks, scores and best times. It asks twice first, and your options stay as they are. |
 
 ### Good to know
 

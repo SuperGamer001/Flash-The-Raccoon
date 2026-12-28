@@ -15,7 +15,7 @@ import { Player } from './player.js';
 export const HEAL_AT = 40, HEAL_FOR = 130;
 
 export class World {
-  constructor(level, { physics, animations, start = null, seed = 1, realTime = false }) {
+  constructor(level, { physics, animations, start = null, seed = 1, realTime = false, resume = null }) {
     this.level = normalizeLevel(level);
     this.P = physics; this.animData = animations;
     this.seed = seed;
@@ -27,7 +27,7 @@ export class World {
     this.life = 0; this.time = 0; this.realTime = realTime; // time attack: the clock does not wait for Flash to get up again
     this.finished = 0; this.god = false; this.boss = null; this.others = []; // other players a homing dash may lock onto: { x, y, hw, hh, homing }
     this.startAt = start ?? this.level.start;
-    this.checkpoint = null;
+    this.checkpoint = resume?.at ? { ...resume.at, time: resume.time } : null; // resume: a bookmark out of save.js
     const b = levelBounds(this.level);
     this.bounds = { x0: b.x0 - 40, y0: b.y0 - 700, x1: b.x1 + 40, y1: this.level.killY + 40 };
     this.camera = new Camera(this.bounds);
@@ -39,7 +39,7 @@ export class World {
     this.killMap = this.buildKillMap();
     this.populate();
     this.player = new Player(this);
-    this.player.reset(this.startAt.x, this.startAt.y);
+    const at = this.checkpoint ?? this.startAt; this.player.reset(at.x, at.y); if (resume) this.pickUp(resume);
     this.zone = zoneIndexAt(this.level, this.player.x);
     this.camera.snap(this.player);
   }
@@ -68,7 +68,13 @@ export class World {
     this.col = col; this.upside = new Mirrored(col); this.gates = gates; this.boss = null; this.color = 'cyan';
     this.entities = []; this.incoming = [];
     for (const d of this.level.entities) this.entities.push(...createEntities(this, d));
-    this.voltTotal ??= this.entities.filter((e) => e.type === 'volt').length;
+    this.voltsPlaced = this.entities.filter((e) => e.type === 'volt'); this.voltTotal ??= this.voltsPlaced.length;
+  }
+  /** Go on with what had been counted by then. The volts Flash already has are not lying around again. */
+  pickUp(m) {
+    this.time = m.time; this.player.volts = m.volts; for (const k of ['score', 'hits', 'deaths', 'kills']) this.stats[k] = m[k];
+    if (m.of !== this.voltsPlaced.length) return; // the level has changed since
+    for (const i of m.gone) if (this.voltsPlaced[i]) this.voltsPlaced[i].dead = true; this.entities = this.entities.filter((e) => !e.dead);
   }
 
   step(mask) {
